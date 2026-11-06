@@ -165,4 +165,29 @@ senders = {name for name, text in sent_log if text.startswith("P^" + qid + "^")}
 check(all_agree(lambda x: x.bet_state(qid), "state") == "settled", "the pot is decided everywhere")
 check(len(senders) <= 2, f"at most two clients sent the decided pot, not all {len(online())} ({sorted(senders)})")
 
+# 7. Tournament bets and debts count against your gold too ---------------------------------
+d.run(f"MONEY = 100 * {G}")
+before = available(d)
+tid = a.eval('NS.Tournament:Create("Funds")')
+pump(8)
+for x in (a, b):
+    x.eval(f'NS.Tournament:Join("{tid}")')
+pump(8)
+check(d.eval(f'NS.Tournament:Bet("{tid}", "W", "{A}", 80 * {G})') is True, "Dina bets 80g on a tournament")
+check(available(d) == before - 80 * G, f"which counts against her free gold ({available(d)} vs {before - 80 * G})")
+ok, err = d.eval(f'NS.Bets:Place("{A}", "{B}", "{A}", 80 * {G})')
+check(ok is None and "free to bet" in err, "so an 80g duel bet is refused")
+ok, err = d.eval(f'NS.Tournament:Bet("{tid}", "W", "{B}", 80 * {G})')
+check(ok is None, "and so is a second tournament bet she can't cover")
+d.eval(f'NS.Tournament:CancelBet("{tid}", "W")')
+check(available(d) == before, "cancelling the tournament bet frees the gold again")
+a.eval(f'NS.Tournament:Cancel("{tid}")')
+pump(8)
+
+# 8. One failing handler doesn't stop the others ------------------------------------------
+a.run("ERRORS = {}; GOT = false; NS:On('TEST_EVENT', function() error('boom') end); NS:On('TEST_EVENT', function() GOT = true end); NS:Fire('TEST_EVENT')")
+check(a.eval("GOT") is True, "a handler after a failing one still runs")
+check(a.eval("#ERRORS") == 1 and "boom" in a.eval("ERRORS[1]"), "and the error is reported, not lost")
+a.run("ERRORS = nil")
+
 print(f"\n{failures} failure(s)")

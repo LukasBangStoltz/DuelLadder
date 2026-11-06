@@ -350,6 +350,25 @@ function T.Pots(t)
     return list
 end
 
+-- Copper we've promised in tournament pots: our live bets, plus what we still owe from decided
+-- pots. Bets:Committed adds this to what's riding on duel pools, so one gold balance covers both.
+function T:Committed()
+    local me, total = Me(), 0
+    for _, t in pairs(self:All()) do
+        for _, view in ipairs(T.Pots(t)) do
+            if view.res then
+                for _, x in ipairs(ns.Bets.Transfers(view)) do
+                    if x.from == me and not x.paid then total = total + x.copper end
+                end
+            elseif view.state == "open" or view.state == "locked" then
+                local stake = view.stakes[me]
+                if stake and not stake.cancel then total = total + stake.amt end
+            end
+        end
+    end
+    return total
+end
+
 -- Payments in this tournament we have to make or confirm.
 function T.Pending(t)
     local me, n = Me(), 0

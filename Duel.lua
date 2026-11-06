@@ -101,14 +101,15 @@ ns:Listen("CHAT_MSG_SYSTEM", function(msg)
 
     winner, loser = Compat.FullName(CleanName(winner)), Compat.FullName(CleanName(loser))
     local me = Compat.PlayerKey()
-    local ctx = { health = Compat.HealthPct(), duration = Duration(), zone = Compat.ZoneName() }
+    local ctx
     if winner == me then
-        ctx.opp, ctx.won = loser, true
+        ctx = { opp = loser, won = true }
     elseif loser == me then
-        ctx.opp, ctx.won, ctx.fled = winner, false, fled
+        ctx = { opp = winner, won = false, fled = fled }
     else
-        return -- someone else's duel nearby
+        return -- someone else's duel nearby (and it must not use up our combat timer)
     end
+    ctx.health, ctx.duration, ctx.zone = Compat.HealthPct(), Duration(), Compat.ZoneName()
 
     local e, h = Data:RecordDuel(ctx)
     if not e then return end

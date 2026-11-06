@@ -22,7 +22,11 @@ end
 function ns:Fire(event, ...)
     local list = handlers[event]
     if not list then return end
-    for _, fn in ipairs(list) do fn(...) end
+    for _, fn in ipairs(list) do
+        -- One handler's error must not stop the others (say a UI error blocking bet resolving).
+        local ok, err = pcall(fn, ...)
+        if not ok then (geterrorhandler and geterrorhandler() or print)(err) end
+    end
 end
 
 -- Like On, but for real game events.

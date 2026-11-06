@@ -289,9 +289,9 @@ local function Changed(id)
 end
 
 -- Copper we've promised but not handed over: our bets on duels that haven't happened yet,
--- plus what we still owe from decided ones.
+-- plus what we still owe from decided ones (tournament pots included).
 function Bets:Committed()
-    local me, total = Me(), 0
+    local me, total = Me(), ns.Tournament and ns.Tournament:Committed() or 0
     for _, pool in pairs(self:All()) do
         if pool.res then
             for _, t in ipairs(Bets.Transfers(pool)) do

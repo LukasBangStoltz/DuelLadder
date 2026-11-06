@@ -166,3 +166,7 @@ function UIDropDownMenu_Initialize(f, init) MENU_ITEMS = {}; init(f, 1) end
 function UIDropDownMenu_CreateInfo() return {} end
 function UIDropDownMenu_AddButton(info) MENU_ITEMS[#MENU_ITEMS+1] = info end
 function ToggleDropDownMenu() end
+
+-- Errors reach the real handler in-game; here they're thrown (so a bug fails a test) unless a test sets ERRORS.
+ERRORS = nil
+function geterrorhandler() return function(e) if ERRORS then ERRORS[#ERRORS + 1] = tostring(e) else error(e, 0) end end end
