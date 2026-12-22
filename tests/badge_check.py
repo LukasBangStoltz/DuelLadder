@@ -58,4 +58,13 @@ db = logout("Anna")
 a = login("Anna", "WARRIOR", 70, db)
 pump(15)
 check(a.stat("Anna", "rating") == rating, "relogging doesn't change Anna's rating")
+# A nearby duel's result mustn't use up our own duel's timer
+a.L.globals().FIRE("PLAYER_REGEN_DISABLED")
+pump(20)
+a.L.globals().FIRE("CHAT_MSG_SYSTEM", "Carl has defeated Dina in a duel")
+a.run("HEALTH = 50")
+a.L.globals().FIRE("CHAT_MSG_SYSTEM", "Anna has defeated Bo in a duel")
+pump(8)
+check(a.eval('NS.Data:MyEntry().recent[1].du') == 20, "a bystander's duel result doesn't erase our duel's length")
+
 print(f"\n{failures} failure(s)")

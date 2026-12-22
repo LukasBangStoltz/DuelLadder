@@ -1,6 +1,6 @@
 """Tournaments: sign-ups, seeding by rating, byes, old duels not counting, the best-of-three
 final, walkovers, match and champion pots, badges and guild sync."""
-import os
+import os, re
 HERE = os.path.dirname(os.path.abspath(__file__))
 exec(open(os.path.join(HERE, "sim.py"), encoding="utf-8").read().split("# --- 1. Login and sync")[0])
 
@@ -140,7 +140,7 @@ check(ok is None, "no joining after the start")
 check(all_agree(lambda x: pot_state(x, "W"), "champion pot") == "locked", "champion pot is locked")
 text = ui(o)
 check("Round 1" not in text and "Quarterfinal" in text and "Semifinal" in text and "Final" in text, "bracket shows the rounds")
-check("|cff555555bye|r" in text and "Champion" in text, "bracket shows byes and the champion slot")
+check(re.search(r"\|cff\w{6}bye\|r", text) and "Champion" in text, "bracket shows byes and the champion slot")
 
 # --- Round 1: match pot, a casual duel that doesn't count, an upset ---------------------
 p4, p5 = clients[name(s4)], clients[name(s5)]
@@ -226,8 +226,8 @@ check(all_agree(lambda x: (T(x, "return T.Bracket(t).champion"), match(x, "3.1",
 ui(c)
 check(c.eval("FINDWHERE(function(o) return rawget(o, 'fn') and rawget(o, 'text') == 'Bets' end)") is None,
       "the Bracket / Bets switch isn't one of the action buttons any more")
-check(c.eval("DuelLadderFrameTab4.text") == "Tournament |cffff8000(2)|r", "Carl's Tournament tab counts his two payments (final and champion pot)")
-check(c.eval("FINDWHERE(function(o) return rawget(o, 'mode') == 'bets' end).label.text") == "Bets |cffff8000(2)|r",
+check(c.eval("DuelLadderFrameTab4.bubble.shown") and str(c.eval("DuelLadderFrameTab4.count.text")) == "2", "Carl's Tournament tab counts his two payments (final and champion pot)")
+check(c.eval("FINDWHERE(function(o) return rawget(o, 'mode') == 'bets' end).label.text").endswith("(2)|r"),
       "and so does the Bets switch")
 c.run("CLICK(FINDWHERE(function(o) return rawget(o, 'mode') == 'bets' end)); ADVANCE(1)")
 text = c.eval("ALLTEXT()")

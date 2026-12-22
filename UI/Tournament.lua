@@ -1,6 +1,7 @@
 local _, ns = ...
 local Compat, Data, UI = ns.Compat, ns.Data, ns.UI
 local T, Bets = ns.Tournament, ns.Bets
+local C, Tint = UI.C, UI.Tint
 
 -- Tournament tab. During sign-ups: who's in, in seed order (by rating), with the champion
 -- pot. Once it has started, two views under the header: the bracket, drawn like a sports
@@ -9,11 +10,12 @@ local T, Bets = ns.Tournament, ns.Bets
 
 local W = UI.CONTENT_WIDTH
 local TOP = 50                -- below the header (sign-ups)
-local VIEWS_Y = 46            -- the Bracket / Bets switch, once it has started
-local VIEWS_HEIGHT = 20
-local VIEWS_TOP = VIEWS_Y + VIEWS_HEIGHT + 6 -- below the switch
-local BRACKET_HEIGHT = 328
-local BOX_HEIGHT = 32
+local VIEWS_Y = 44            -- the Bracket / Bets switch, once it has started
+local VIEWS_HEIGHT = 22
+local VIEWS_TOP = VIEWS_Y + VIEWS_HEIGHT + 10 -- below the switch
+local FOOTER = 18             -- room for the line at the bottom
+local BRACKET_HEIGHT = UI.CONTENT_HEIGHT - VIEWS_TOP - FOOTER - 20 -- without the round names
+local BOX_HEIGHT = 35
 local LINE = 2
 local SIGNUP_ROWS = 16
 local BET_ROWS = 14
@@ -41,7 +43,7 @@ local function PotText(view)
     local sides = T.Sides(view)
     local total, count = 0, 0
     for _, x in pairs(sides) do total, count = total + x.amt, count + x.count end
-    if count == 0 then return "|cff888888no bets|r" end
+    if count == 0 then return Tint("no bets", "faint") end
     local m = view.match
     if not m then return Money(total) end
     local function Side(key) return Short(key) .. " " .. Money(sides[key] and sides[key].amt or 0) end
@@ -62,7 +64,7 @@ local function UpdatePreview()
     end
     local profit = T.PreviewReturn(T.Pot(t, popup.mid), popup.pick, copper) - copper
     if profit > 0 then
-        popup.preview:SetText(("If %s wins: |cff20ff20+%s|r"):format(Short(popup.pick), Money(profit)))
+        popup.preview:SetText(("If %s wins: "):format(Short(popup.pick)) .. Tint("+" .. Money(profit), "good"))
     else
         popup.preview:SetText("Nobody has bet against them yet.")
     end
@@ -71,7 +73,9 @@ end
 local function SetPick(key)
     popup.pick = key
     for _, b in ipairs({ popup.backA, popup.backB }) do
-        if b.key == key then b:LockHighlight() else b:UnlockHighlight() end
+        local picked = b.key == key
+        b:SetStyle(picked and "blood" or "iron")
+        b:SetSelected(picked)
     end
     UpdatePreview()
 end
@@ -101,44 +105,43 @@ local function CancelBet()
 end
 
 local function CreatePopup()
-    popup = CreateFrame("Frame", "DuelLadderTourneyBetPopup", UI.frame, "BasicFrameTemplateWithInset")
-    popup:SetSize(380, 230)
-    popup:SetPoint("CENTER")
-    popup:SetFrameStrata("DIALOG")
-    popup:EnableMouse(true)
-    popup:Hide()
+    popup = UI.Modal("DuelLadderTourneyBetPopup", 400, 250, 10)
+    local card = popup.card
 
-    popup.title = popup:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    popup.title:SetPoint("TOP", 0, -5)
-
-    local function Line(parentFrame, font, y)
-        local fs = parentFrame:CreateFontString(nil, "OVERLAY", font)
-        fs:SetPoint("TOP", popup, "TOP", 0, y)
-        fs:SetWidth(350)
+    local function Line(parent, font, color, y)
+        local fs = UI.Text(parent, font, color, "CENTER")
+        fs:SetPoint("TOP", card, "TOP", 0, y)
+        fs:SetWidth(360)
         return fs
     end
-    popup.hint = Line(popup, "GameFontHighlightSmall", -32)
-    popup.pot = Line(popup, "GameFontNormalSmall", -48)
+    popup.title = Line(card, "GameFontNormalLarge", C.bone, -20)
+    popup.title:SetWordWrap(false)
+    popup.hint = Line(card, "GameFontHighlightSmall", C.muted, -44)
+    popup.pot = Line(card, "GameFontHighlightSmall", C.text, -62)
 
-    popup.place = CreateFrame("Frame", nil, popup)
+    popup.place = CreateFrame("Frame", nil, card)
     popup.place:SetAllPoints()
-    popup.backA = UI.Button(popup.place, "", 140, function(self) if self:IsEnabled() then SetPick(self.key) end end)
-    popup.backB = UI.Button(popup.place, "", 140, function(self) if self:IsEnabled() then SetPick(self.key) end end)
-    popup.backB:SetPoint("TOPLEFT", popup, "TOP", 5, -70)
+    popup.backA = UI.Button(popup.place, "", 160, function(self) if self:IsEnabled() then SetPick(self.key) end end)
+    popup.backB = UI.Button(popup.place, "", 160, function(self) if self:IsEnabled() then SetPick(self.key) end end)
+    popup.backA:SetHeight(30)
+    popup.backB:SetHeight(30)
+    popup.backB:SetPoint("TOPLEFT", card, "TOP", 5, -84)
     popup.money = UI.MoneyBox(popup.place)
-    popup.money:SetPoint("TOP", popup, "TOP", 0, -104)
+    popup.money:SetPoint("TOP", card, "TOP", 0, -126)
     popup.money:SetCopper(10 * 10000)
     popup.money:SetOnChange(UpdatePreview)
-    popup.preview = Line(popup.place, "GameFontHighlightSmall", -132)
-    popup.note = Line(popup.place, "GameFontDisableSmall", -156)
-    UI.Button(popup.place, "Place bet", 110, PlaceBet):SetPoint("BOTTOM", popup, "BOTTOM", 0, 12)
+    popup.preview = Line(popup.place, "GameFontHighlightSmall", C.text, -157)
+    popup.note = Line(popup.place, "GameFontHighlightSmall", C.muted, -175)
+    UI.Button(popup.place, "Place bet", 120, PlaceBet, "blood"):SetPoint("BOTTOMRIGHT", card, "BOTTOM", -5, 18)
+    UI.Button(popup.place, "Close", 120, function() popup:Hide() end):SetPoint("BOTTOMLEFT", card, "BOTTOM", 5, 18)
 
-    popup.mine = CreateFrame("Frame", nil, popup)
+    popup.mine = CreateFrame("Frame", nil, card)
     popup.mine:SetAllPoints()
-    popup.mineText = Line(popup.mine, "GameFontHighlight", -84)
-    popup.mineNote = Line(popup.mine, "GameFontDisableSmall", -112)
+    popup.mineText = Line(popup.mine, "GameFontHighlight", C.text, -108)
+    popup.mineNote = Line(popup.mine, "GameFontHighlightSmall", C.muted, -134)
     popup.cancel = UI.Button(popup.mine, "Cancel my bet", 130, CancelBet)
-    popup.cancel:SetPoint("BOTTOM", popup, "BOTTOM", 0, 12)
+    popup.cancel:SetPoint("BOTTOMRIGHT", card, "BOTTOM", -5, 18)
+    popup.close = UI.Button(popup.mine, "Close", 130, function() popup:Hide() end)
 end
 
 -- Opens the popup for a pot. For the champion pot, `side` is who you'd be backing.
@@ -168,9 +171,12 @@ local function OpenPopup(t, mid, side)
         popup.place:Hide()
         popup.mine:Show()
         popup.mineText:SetText(stake.cancel and "You cancelled your bet on this."
-            or ("You have |cffffffff%s|r on %s."):format(Money(stake.amt), Short(stake.side)))
+            or ("You have %s on %s."):format(Money(stake.amt), Short(stake.side)))
         local open = view.state == "open"
-        popup.cancel:SetShown(open and not stake.cancel)
+        local canCancel = open and not stake.cancel
+        popup.cancel:SetShown(canCancel)
+        popup.close:ClearAllPoints()
+        popup.close:SetPoint(canCancel and "BOTTOMLEFT" or "BOTTOM", popup.card, "BOTTOM", canCancel and 5 or 0, 18)
         popup.mineNote:SetText(open and "" or "Betting has closed.")
         popup:Show()
         return
@@ -182,11 +188,11 @@ local function OpenPopup(t, mid, side)
     popup.backA:SetText(Short(a))
     popup.backA:ClearAllPoints()
     if b then
-        popup.backA:SetPoint("TOPRIGHT", popup, "TOP", -5, -70)
+        popup.backA:SetPoint("TOPRIGHT", popup.card, "TOP", -5, -84)
         popup.backB:SetText(Short(b))
         popup.backB:Show()
     else
-        popup.backA:SetPoint("TOP", popup, "TOP", 0, -70)
+        popup.backA:SetPoint("TOP", popup.card, "TOP", 0, -84)
         popup.backB:Hide()
     end
     local playing = me == a or me == b or (mid == T.CHAMPION and T.IsIn(t, me))
@@ -201,34 +207,14 @@ end
 -- Header actions
 ------------------------------------------------------------------------
 
-StaticPopupDialogs["DUELLADDER_NEW_TOURNAMENT"] = {
-    text = "Name your tournament:",
-    button1 = "Create",
-    button2 = CANCEL or "Cancel",
-    hasEditBox = 1,
-    maxLetters = 32,
-    OnAccept = function(self)
-        local box = self.editBox or self.EditBox
-        local id, err = T:Create(box and box:GetText() or "")
+local function New()
+    UI.Prompt("Name your tournament:", "Create", 32, function(name)
+        local id, err = T:Create(name)
         if UI.Report(id, err) then
             shownId = id
             ns.Print("Tournament created. Press Start when everyone has joined.")
         end
-    end,
-    EditBoxOnEnterPressed = function(self)
-        local dialog = self:GetParent()
-        StaticPopupDialogs.DUELLADDER_NEW_TOURNAMENT.OnAccept(dialog)
-        dialog:Hide()
-    end,
-    EditBoxOnEscapePressed = function(self) self:GetParent():Hide() end,
-    timeout = 0,
-    whileDead = true,
-    hideOnEscape = true,
-    preferredIndex = 3,
-}
-
-local function New()
-    StaticPopup_Show("DUELLADDER_NEW_TOURNAMENT")
+    end)
 end
 
 local function ShowList(owner)
@@ -256,17 +242,17 @@ local function Actions(t, status)
     local count = 0
     for _ in pairs(T:All()) do count = count + 1 end
     if count > 1 then
-        list[#list + 1] = { text = "Tournaments", width = 100, fn = ShowList, tip = "Look at another tournament." }
+        list[#list + 1] = { text = "Tournaments", width = 108, fn = ShowList, tip = "Look at another tournament." }
     end
     local latest = T:Latest()
     local latestStatus = latest and T.Status(latest)
     if latestStatus ~= "signup" and latestStatus ~= "running" then
-        list[#list + 1] = { text = "New tournament", width = 120, fn = New,
+        list[#list + 1] = { text = "New tournament", width = 130, fn = New, style = "blood",
             tip = "Host a knockout tournament for up to 16 players. The bracket fills in by itself as people duel." }
     end
     if not t then return list end
     if t.host == me and (status == "signup" or status == "running") then
-        list[#list + 1] = { text = "Cancel", width = 70, tip = "Call the tournament off. Undecided bets are void.", fn = function()
+        list[#list + 1] = { text = "Cancel", width = 74, tip = "Call the tournament off. Undecided bets are void.", fn = function()
             UI.Confirm(("Cancel %s? Undecided bets are void."):format(t.name), function()
                 UI.Report(T:Cancel(t.id))
             end)
@@ -274,7 +260,7 @@ local function Actions(t, status)
     end
     if status == "signup" then
         if t.host == me then
-            list[#list + 1] = { text = "Start", width = 70,
+            list[#list + 1] = { text = "Start", width = 74, style = "blood",
                 tip = "Seed the bracket by ladder rating (the top seeds get the byes) and lock it. The champion pot closes.", fn = function()
                 local n = #T.Entrants(t)
                 UI.Confirm(("Start %s with %d players?"):format(t.name, n), function() UI.Report(T:Start(t.id)) end)
@@ -282,10 +268,10 @@ local function Actions(t, status)
         end
         local j = t.joins[me]
         if j and not j.out then
-            list[#list + 1] = { text = "Leave", width = 70, tip = "Drop out. You can join again until it starts.",
+            list[#list + 1] = { text = "Leave", width = 74, tip = "Drop out. You can join again until it starts.",
                 fn = function() UI.Report(T:Leave(t.id)) end }
         else
-            list[#list + 1] = { text = "Join", width = 70,
+            list[#list + 1] = { text = "Join", width = 74, style = "blood",
                 tip = "Sign up. When the host presses Start, the bracket is seeded by ladder rating.",
                 fn = function() UI.Report(T:Join(t.id)) end }
         end
@@ -301,11 +287,12 @@ local function LayoutActions(list)
             button.fn = spec.fn
             button:SetText(spec.text)
             button:SetWidth(spec.width)
+            button:SetStyle(spec.style)
             UI.SetTooltip(button, spec.text, spec.tip)
             button:ClearAllPoints()
             button:SetPoint("TOPRIGHT", -x, 0)
             button:Show()
-            x = x + spec.width + 4
+            x = x + spec.width + 6
         else
             button:Hide()
         end
@@ -317,12 +304,12 @@ end
 ------------------------------------------------------------------------
 
 local SIGNUP_COLUMNS = {
-    { key = "seed",   label = "#",            width = 22, align = "RIGHT" },
-    { key = "name",   label = "Player",       width = 220 },
-    { key = "rating", label = "Rating",       width = 60, align = "RIGHT" },
-    { key = "pot",    label = "Bets on them", width = 140 },
-    { key = "you",    label = "Your bet",     width = 140 },
-    { key = "action", label = "",             width = 80 },
+    { key = "seed",   label = "Seed",         width = 34, align = "CENTER", color = C.muted },
+    { key = "name",   label = "Player",       width = 230, indent = 4 },
+    { key = "rating", label = "Rating",       width = 60, align = "RIGHT", font = "GameFontNormal", color = C.bone },
+    { key = "pot",    label = "Bets on them", width = 144, align = "RIGHT" },
+    { key = "you",    label = "Your bet",     width = 144, align = "RIGHT", color = C.ember },
+    { key = "action", label = "",             width = 90 },
 }
 
 local function SignupAction(item)
@@ -350,19 +337,19 @@ local function RefreshSignup(t)
         local c = row.cells
         local side = sides[item.key]
         c.seed:SetText(item.seed or "-")
-        c.name:SetText(item.waiting and ("|cff888888%s (waiting list)|r"):format(Short(item.key)) or UI.Name(item.key))
+        c.name:SetText(item.waiting and Tint(Short(item.key) .. " (waiting list)", "faint") or UI.Name(item.key))
         c.rating:SetText(T.Rating(item.key))
-        c.pot:SetText(side and Money(side.amt) or "|cff888888-|r")
+        c.pot:SetText(side and Money(side.amt) or Tint("-", "faint"))
         local mine = stake and not stake.cancel and stake.side == item.key
         c.you:SetText(mine and Money(stake.amt) or "")
         local canBet = not item.waiting and not stake and (not T.IsIn(t, me) or item.key == me)
         row.button:SetShown(canBet or mine)
         row.button:SetText(mine and "Cancel" or "Bet")
+        row.button:SetStyle(not mine and "blood" or nil)
         UI.SetTooltip(row.button, mine and "Cancel" or "Bet", mine and "Take your bet back. You can until the host presses Start."
             or ("Bet on %s to win the tournament. Betting closes when the host presses Start."):format(Short(item.key)))
     end)
-    empty:SetShown(#items == 0)
-    empty:SetText("Nobody has joined yet. Click Join to be the first.")
+    empty:Set(#items == 0 and "Nobody has joined yet. Click Join to be the first.")
     footer:SetText("")
 end
 
@@ -370,20 +357,20 @@ end
 -- The bracket
 ------------------------------------------------------------------------
 
-local LIT, DIM = { 0.85, 0.68, 0.2, 0.9 }, { 0.35, 0.35, 0.35, 0.8 }
+local LIT, DIM = C.blood, { 0.30, 0.27, 0.25 } -- a line someone has come through, and one still empty
 
 local nextLine
 local function Line(x, y, w, h, color)
     local tex = lines[nextLine]
     if not tex then
-        tex = bracket:CreateTexture(nil, "ARTWORK")
+        tex = UI.Texture(bracket, "ARTWORK")
         lines[nextLine] = tex
     end
     nextLine = nextLine + 1
     tex:ClearAllPoints()
     tex:SetPoint("TOPLEFT", x, -y)
     tex:SetSize(math.max(w, LINE), math.max(h, LINE))
-    tex:SetColorTexture(unpack(color))
+    UI.SetColor(tex, color, 0.9)
     tex:Show()
 end
 
@@ -433,23 +420,27 @@ local function CreateBox()
     local box = CreateFrame("Button", nil, bracket)
     box:SetHeight(BOX_HEIGHT)
     box:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-    box.border = box:CreateTexture(nil, "BACKGROUND")
-    box.border:SetAllPoints()
-    box.bg = box:CreateTexture(nil, "BORDER")
-    box.bg:SetPoint("TOPLEFT", 1, -1)
-    box.bg:SetPoint("BOTTOMRIGHT", -1, 1)
-    box.bg:SetColorTexture(0.06, 0.06, 0.06, 0.92)
-    box:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+    box:SetFrameLevel((bracket:GetFrameLevel() or 0) + 2)
+    UI.Plate(box, C.raised, 1, C.iron, 1, 9)
+    -- Your own match glows until it's been fought.
+    box.glow = CreateFrame("Frame", nil, box)
+    box.glow:SetAllPoints()
+    box.glow:SetFrameLevel((box:GetFrameLevel() or 1) - 1) -- behind the box
+    UI.Slices(box.glow, "shadow", { corner = 18, part = 0.375, outset = 11 }):SetColor(C.fresh, 1)
+    UI.Pulse(box.glow)
+    box.glow:Hide()
+    local hover = UI.Texture(box, "HIGHLIGHT", "smear", C.fresh, 0.4)
+    hover:SetBlendMode("ADD") -- it's drawn over the text: light it up, don't cover it
+    hover:SetPoint("TOPLEFT", 3, -3)
+    hover:SetPoint("BOTTOMRIGHT", -3, 3)
     box.names, box.scores = {}, {}
     for i = 1, 2 do
-        local name = box:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        name:SetPoint("TOPLEFT", 5, -4 - (i - 1) * 13)
-        name:SetJustifyH("LEFT")
+        local name = UI.Text(box, "GameFontHighlightSmall", C.text)
+        name:SetPoint("TOPLEFT", 8, -5 - (i - 1) * 14)
         name:SetWordWrap(false)
         box.names[i] = name
-        local score = box:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-        score:SetPoint("TOPRIGHT", -5, -4 - (i - 1) * 13)
-        score:SetJustifyH("RIGHT")
+        local score = UI.Text(box, "GameFontNormalSmall", C.bone, "RIGHT")
+        score:SetPoint("TOPRIGHT", -8, -5 - (i - 1) * 14)
         box.scores[i] = score
     end
     box:SetScript("OnEnter", BoxEnter)
@@ -462,22 +453,22 @@ end
 local function PlayerLine(box, i, m, key, seed, wins)
     local me = Compat.PlayerKey()
     if not key then
-        box.names[i]:SetText(m.bye and "|cff555555bye|r" or "|cff555555-|r")
+        box.names[i]:SetText(Tint(m.bye and "bye" or "-", "faint"))
         box.scores[i]:SetText("")
         return
     end
     local name = Short(key)
-    local seedText = ("|cff888888%d|r "):format(seed or 0)
+    local seedText = Tint(seed or 0, "muted") .. " "
     if m.winner and m.winner ~= key then
-        box.names[i]:SetText(seedText .. "|cff777777" .. name .. "|r")
+        box.names[i]:SetText(seedText .. Tint(name, "faint"))
     else
-        box.names[i]:SetText(seedText .. UI.Name(key, true) .. (key == me and " |cffffd100*|r" or ""))
+        box.names[i]:SetText(seedText .. UI.Name(key, true) .. (key == me and " " .. UI.STAR or ""))
     end
     local score = ""
     if m.walkover then
-        score = m.winner == key and "|cff20ff20wo|r" or ""
+        score = m.winner == key and Tint("wo", "good") or ""
     elseif m.open and not m.bye and (m.winner or m.wa + m.wb > 0) then
-        score = (m.winner == key and "|cffffffff%d|r" or "|cff777777%d|r"):format(wins)
+        score = Tint(wins, m.winner == key and "bone" or "faint")
     end
     box.scores[i]:SetText(score)
 end
@@ -487,16 +478,12 @@ local function FillBox(box, m, x, y, width)
     box:ClearAllPoints()
     box:SetPoint("TOPLEFT", x, -(y - BOX_HEIGHT / 2))
     box:SetWidth(width)
-    for i = 1, 2 do box.names[i]:SetWidth(width - 28) end
+    for i = 1, 2 do box.names[i]:SetWidth(width - 32) end
     local me = Compat.PlayerKey()
-    if m.live then
-        local mine = m.a == me or m.b == me
-        box.border:SetColorTexture(1, mine and 0.95 or 0.82, mine and 0.5 or 0, 1)
-    elseif m.winner and not m.bye then
-        box.border:SetColorTexture(0.4, 0.4, 0.4, 1)
-    else
-        box.border:SetColorTexture(0.2, 0.2, 0.2, 1)
-    end
+    local over = m.winner and not m.bye
+    box.fill:SetColor(m.live and { 0.27, 0.10, 0.085 } or over and C.raised or C.panel, (m.live or over) and 1 or 0.8)
+    box.edge:SetColor(m.live and C.fresh or C.iron, (m.live or over) and 1 or 0.45)
+    box.glow:SetShown(m.live and (m.a == me or m.b == me) or false)
     PlayerLine(box, 1, m, m.a, m.seedA, m.wa)
     PlayerLine(box, 2, m, m.b, m.seedB, m.wb)
     box:Show()
@@ -506,17 +493,17 @@ local function RefreshBracket(t)
     local b = T.Bracket(t)
     local cols = b.rounds + 1
     local colW = math.floor(W / cols)
-    local boxW = math.min(170, colW - 28)
+    local boxW = math.min(176, colW - 26)
     local slot = BRACKET_HEIGHT / (b.size / 2)
     local function X(r) return (r - 1) * colW end
-    local function Y(r, i) return 16 + slot * 2 ^ (r - 1) * (i - 0.5) end
+    local function Y(r, i) return 20 + slot * 2 ^ (r - 1) * (i - 0.5) end
 
     nextLine = 1
     local n = 0
     for r = 1, b.rounds do
         local label = bracket.labels[r]
         label:ClearAllPoints()
-        label:SetPoint("TOPLEFT", X(r), 0)
+        label:SetPoint("TOPLEFT", X(r) + 2, 0)
         label:SetText(T.RoundName(r, b.rounds))
         label:Show()
         for i, m in ipairs(b.rows[r]) do
@@ -542,14 +529,17 @@ local function RefreshBracket(t)
     champBox:ClearAllPoints()
     champBox:SetPoint("TOPLEFT", cx, -(cy - BOX_HEIGHT / 2))
     champBox:SetWidth(boxW)
-    champBox.border:SetColorTexture(b.champion and 1 or 0.2, b.champion and 0.82 or 0.2, b.champion and 0 or 0.2, 1)
-    champBox.names[1]:SetText(UI.CROWN .. " |cffffd100Champion|r")
-    champBox.names[2]:SetText(b.champion and UI.Name(b.champion, true) or "|cff555555?|r")
+    champBox.fill:SetColor(b.champion and { 0.40, 0.09, 0.07 } or C.panel, b.champion and 1 or 0.8)
+    champBox.edge:SetColor(b.champion and C.bone or C.iron, b.champion and 1 or 0.45)
+    champBox.names[1]:SetText(UI.CROWN .. " " .. Tint("Champion", b.champion and "bone" or "muted"))
+    champBox.names[2]:SetText(b.champion and UI.Name(b.champion, true) or Tint("?", "faint"))
     for i = nextLine, #lines do lines[i]:Hide() end
 
     local status = T.Status(t, b)
     if status == "cancelled" then
-        footer:SetText("|cffff4040Cancelled.|r Undecided bets are void.")
+        footer:SetText(Tint("Cancelled.", "bad") .. " Undecided bets are void.")
+    elseif status == "expired" then
+        footer:SetText(Tint("Expired:", "bad") .. (" nobody has played for %d days. Undecided bets are void."):format(T.STALE_DAYS))
     elseif status == "finished" then
         footer:SetText(("%s won the tournament."):format(Short(b.champion)))
     else
@@ -562,22 +552,11 @@ end
 ------------------------------------------------------------------------
 
 local BET_COLUMNS = {
-    { key = "status", label = "Status", width = 62 },
-    { key = "what",   label = "",       width = 240 },
-    { key = "pot",    label = "Pot",    width = 196 },
-    { key = "you",    label = "You",    width = 110 },
-    { key = "action", label = "",       width = 84 },
-}
-
-local STATUS = {
-    pay = "|cffff8000To pay|r",
-    incoming = "|cff20ff20Incoming|r",
-    open = "|cffffd100Open|r",
-    locked = "|cff3fc6eaLive|r",
-    waiting = "|cff888888Waiting|r",
-    settled = "|cffff8000Unpaid|r",
-    paid = "|cff20ff20Paid|r",
-    void = "|cff888888Void|r",
+    { key = "status", label = "Status", width = 78 },
+    { key = "what",   label = "Match",  width = 230 },
+    { key = "pot",    label = "Pot",    width = 218, color = C.muted },
+    { key = "you",    label = "You",    width = 104 },
+    { key = "action", label = "",       width = 88 },
 }
 
 local BET_TIPS = {
@@ -626,7 +605,7 @@ local function RefreshBets(t)
         end
         local net = Bets.Payouts(view)
         if net and net[me] then
-            item.you = net[me] > 0 and ("|cff20ff20+%s|r"):format(Money(net[me])) or ("|cffff4040-%s|r"):format(Money(-net[me]))
+            item.you = net[me] > 0 and Tint("+" .. Money(net[me]), "good") or Tint("-" .. Money(-net[me]), "bad")
         end
         for _, x in ipairs(Bets.Transfers(view)) do
             if not x.paid and (x.from == me or x.to == me) then
@@ -648,19 +627,19 @@ local function RefreshBets(t)
     end)
     betsTable:Fill(items, function(row, item)
         local c = row.cells
-        c.status:SetText(STATUS[item.status] or item.status)
+        row.pill:Set(unpack(UI.BET_STATUS[item.status]))
         c.what:SetText(item.what)
-        c.pot:SetText("|cffaaaaaa" .. item.pot .. "|r")
+        c.pot:SetText(item.pot)
         c.you:SetText(item.you or "-")
         row.button:SetShown(item.action ~= nil)
         if item.action then
             row.button:SetText(item.action)
+            row.button:SetStyle(UI.ACTION_STYLE[item.action])
             UI.SetTooltip(row.button, item.action, BET_TIPS[item.action])
         end
         row.selectedTex:SetShown(item.priority == 1)
     end)
-    empty:SetShown(#items == 0)
-    empty:SetText("No bets yet. Click a match in the bracket to bet on it.")
+    empty:Set(#items == 0 and "No bets yet. Click a match in the bracket to bet on it.")
     footer:SetText("")
 end
 
@@ -668,24 +647,23 @@ end
 -- Bracket / Bets switch
 ------------------------------------------------------------------------
 
+local function PaintView(b)
+    local on = b.mode == mode
+    b.label:SetTextColor(unpack((on or b.hover) and C.bone or C.muted))
+    b.smear:SetShown(on)
+end
+
 local function ViewButton(content, label, which, tip)
     local b = CreateFrame("Button", nil, content)
     b:SetHeight(VIEWS_HEIGHT)
     b.mode = which
-    b.label = b:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    b.label:SetPoint("CENTER", 0, 1)
+    b.smear = UI.Texture(b, "BACKGROUND", "smear", C.blood, 0.9)
+    b.smear:SetAllPoints()
+    b.label = UI.Text(b, "GameFontNormal", nil, "CENTER")
+    b.label:SetPoint("CENTER")
     b.label:SetText(label)
-    b.bg = b:CreateTexture(nil, "BACKGROUND")
-    b.bg:SetAllPoints()
-    b.bg:SetColorTexture(1, 0.82, 0, 0.12)
-    b.underline = b:CreateTexture(nil, "ARTWORK")
-    b.underline:SetPoint("BOTTOMLEFT")
-    b.underline:SetPoint("BOTTOMRIGHT")
-    b.underline:SetHeight(2)
-    b.underline:SetColorTexture(1, 0.82, 0, 0.9)
-    local hl = b:CreateTexture(nil, "HIGHLIGHT")
-    hl:SetAllPoints()
-    hl:SetColorTexture(1, 1, 1, 0.06)
+    b:SetScript("OnEnter", function(self) self.hover = true; PaintView(self) end)
+    b:SetScript("OnLeave", function(self) self.hover = false; PaintView(self) end)
     b:SetScript("OnClick", function(self)
         if mode == self.mode then return end
         Compat.PlaySound("IG_CHARACTER_INFO_TAB")
@@ -698,13 +676,10 @@ end
 
 local function UpdateViews(t)
     local pending = T.Pending(t)
-    views.bets.label:SetText(pending > 0 and ("Bets |cffff8000(%d)|r"):format(pending) or "Bets")
+    views.bets.label:SetText(pending > 0 and "Bets " .. Tint(("(%d)"):format(pending), "warn") or "Bets")
     for _, b in ipairs({ views.bracket, views.bets }) do
-        local on = b.mode == mode
-        b.label:SetFontObject(on and "GameFontHighlight" or "GameFontNormal")
-        b:SetWidth(math.ceil(b.label:GetStringWidth()) + 28)
-        b.bg:SetShown(on)
-        b.underline:SetShown(on)
+        b:SetWidth(math.ceil(b.label:GetStringWidth()) + 34)
+        PaintView(b)
         b:Show()
     end
     views.line:Show()
@@ -714,25 +689,12 @@ end
 -- Tab
 ------------------------------------------------------------------------
 
-local function RowButton(tbl, onClick)
-    local col = tbl.columns[#tbl.columns]
-    for _, row in ipairs(tbl.rows) do
-        row.button = UI.Button(row, "", col.width, function(self)
-            if self:GetParent().item then onClick(self:GetParent().item) end
-        end)
-        row.button:SetHeight(20)
-        row.button:SetPoint("LEFT", row, "LEFT", col.x, 0)
-    end
-end
-
 local function Build(content)
-    title = content:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    title:SetPoint("TOPLEFT", 0, -2)
-    title:SetJustifyH("LEFT")
-    sub = content:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    sub:SetPoint("TOPLEFT", 0, -26)
-    sub:SetWidth(W - 260)
-    sub:SetJustifyH("LEFT")
+    title = UI.Text(content, "GameFontNormalLarge", C.bone)
+    title:SetPoint("TOPLEFT", 2, -2)
+    sub = UI.Text(content, "GameFontHighlightSmall", C.muted)
+    sub:SetPoint("TOPLEFT", 2, -25)
+    sub:SetWidth(W - 4)
     sub:SetWordWrap(false)
     for i = 1, 6 do
         actionButtons[i] = UI.Button(content, "", 80, function(self) if self.fn then self.fn(self) end end)
@@ -742,41 +704,35 @@ local function Build(content)
     views.bracket:SetPoint("TOPLEFT", 0, -VIEWS_Y)
     views.bets = ViewButton(content, "Bets", "bets", "Every pot in this tournament, what you have on it, and who pays whom.")
     views.bets:SetPoint("LEFT", views.bracket, "RIGHT", 4, 0)
-    views.line = content:CreateTexture(nil, "ARTWORK")
-    views.line:SetColorTexture(1, 1, 1, 0.12)
-    views.line:SetHeight(1)
+    views.line = UI.Rule(content, 6)
     views.line:SetPoint("TOPLEFT", 0, -(VIEWS_Y + VIEWS_HEIGHT))
     views.line:SetPoint("TOPRIGHT", 0, -(VIEWS_Y + VIEWS_HEIGHT))
 
     local function Body(top)
         local f = CreateFrame("Frame", nil, content)
         f:SetPoint("TOPLEFT", 0, -top)
-        f:SetPoint("BOTTOMRIGHT", 0, 24)
+        f:SetPoint("BOTTOMRIGHT", 0, FOOTER)
         return f
     end
     signup = Body(TOP)
-    signupTable = UI.CreateTable(signup, SIGNUP_COLUMNS, SIGNUP_ROWS, { rowHeight = 19 })
-    RowButton(signupTable, SignupAction)
+    signupTable = UI.CreateTable(signup, SIGNUP_COLUMNS, SIGNUP_ROWS, { rowHeight = 22 })
+    UI.AddBetWidgets(signupTable, SignupAction)
 
     bracket = Body(VIEWS_TOP)
     bracket.labels = {}
     for r = 1, 4 do
-        local label = bracket:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-        label:SetJustifyH("LEFT")
-        bracket.labels[r] = label
+        bracket.labels[r] = UI.Heading(bracket, "")
     end
     champBox = CreateBox()
     champBox:SetScript("OnEnter", nil)
     champBox:SetScript("OnClick", nil)
 
     betsView = Body(VIEWS_TOP)
-    betsTable = UI.CreateTable(betsView, BET_COLUMNS, BET_ROWS, { rowHeight = 22 })
-    RowButton(betsTable, BetAction)
+    betsTable = UI.CreateTable(betsView, BET_COLUMNS, BET_ROWS, { rowHeight = 23 })
+    UI.AddBetWidgets(betsTable, BetAction)
 
-    empty = content:CreateFontString(nil, "OVERLAY", "GameFontDisable")
-    empty:SetPoint("TOP", 0, -TOP - 60)
-    empty:SetWidth(W - 100)
-    footer = UI.CreateFooter(content, 2)
+    empty = UI.CreateEmpty(content, "banner", -130)
+    footer = UI.CreateFooter(content, 0)
     footer:SetWordWrap(true)
 end
 
@@ -787,7 +743,7 @@ local function Refresh()
     signup:Hide()
     bracket:Hide()
     betsView:Hide()
-    empty:Hide()
+    empty:Set(nil)
     views.bracket:Hide()
     views.bets:Hide()
     views.line:Hide()
@@ -801,8 +757,7 @@ local function Refresh()
     if not t then
         title:SetText("Tournament")
         sub:SetText("No tournament yet.")
-        empty:SetText("Click New tournament to host one. The bracket fills in by itself as people duel.")
-        empty:Show()
+        empty:Set("Click New tournament to host one.\nThe bracket fills in by itself as people duel.")
         footer:SetText("")
         return
     end
@@ -821,14 +776,16 @@ local function Refresh()
         local b = T.Bracket(t)
         parts[#parts + 1] = #t.seeds .. " players"
         if status == "cancelled" then
-            parts[#parts + 1] = "|cffff4040cancelled|r"
+            parts[#parts + 1] = Tint("cancelled", "bad")
+        elseif status == "expired" then
+            parts[#parts + 1] = Tint("expired", "bad")
         elseif status == "finished" then
             parts[#parts + 1] = "champion: " .. UI.Name(b.champion, true)
         else
             local m = T.CurrentMatch(b, Compat.PlayerKey())
             if m then
                 local opp = m.a == Compat.PlayerKey() and m.b or m.a
-                parts[#parts + 1] = ("|cffffd100your %s: vs %s|r"):format(T.RoundName(m.r, b.rounds):lower(), Short(opp))
+                parts[#parts + 1] = Tint(("your %s: vs %s"):format(T.RoundName(m.r, b.rounds):lower(), Short(opp)), "ember")
             end
         end
         UpdateViews(t)
@@ -840,9 +797,9 @@ local function Refresh()
             RefreshBracket(t)
         end
     end
-    sub:SetText(table.concat(parts, "  -  "))
+    sub:SetText(table.concat(parts, Tint("   |   ", "faint")))
 end
 
-UI:AddTab("Tournament", Build, Refresh, function() return T:ActionCount() end)
+UI:AddTab("Tournament", "banner", Build, Refresh, function() return T:ActionCount() end)
 
 ns:On("TOURNEY_CHANGED", function() UI:RequestRefresh() end)

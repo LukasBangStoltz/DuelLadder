@@ -22,7 +22,11 @@ end
 function ns:Fire(event, ...)
     local list = handlers[event]
     if not list then return end
-    for _, fn in ipairs(list) do fn(...) end
+    for _, fn in ipairs(list) do
+        -- One handler's error must not stop the others (say a UI error blocking bet resolving).
+        local ok, err = pcall(fn, ...)
+        if not ok then (geterrorhandler and geterrorhandler() or print)(err) end
+    end
 end
 
 -- Like On, but for real game events.
@@ -41,6 +45,9 @@ eventFrame:SetScript("OnEvent", function(_, event, ...) ns:Fire(event, ...) end)
 local function CheckGuild()
     local Data = ns.Data
     local key = ns.Compat.GuildKey()
+    -- In a guild but its name is missing: it's still loading (it also drops out for a moment on
+    -- loading screens). Keep what we have.
+    if not key and IsInGuild() then return end
     if key == Data.guildKey then return end
     if Data:SetGuild(key) then ns:Fire("GUILD_READY") end
     ns:Fire("DATA_CHANGED")

@@ -34,6 +34,8 @@ Bets.MAX_COPPER = 10000 * 10000     -- 10,000 gold
 Bets.OPEN_DAYS = 7        -- a pool without a duel is void after this
 Bets.KEEP_DAYS = 30       -- finished pools are forgotten after this
 
+local MAX_DUEL = 600      -- seconds; no duel from before this can still be going (see Duel.lua)
+
 local COPPER = 10000
 local DAY = 86400
 local counter = 0
@@ -268,6 +270,15 @@ function Bets.Declined(pool)
     return stake ~= nil and stake.amt == 0 and stake.cancel ~= nil
 end
 
+-- Has the other side of our challenge backed out for good, so our gold can't be lost any more?
+-- A cancel only counts from before the duel started, so wait until that duel must be over.
+local function OffTheTable(pool)
+    if not pool.challenge then return false end
+    if Bets.Declined(pool) then return true end
+    local other = pool.stakes[Bets.Other(pool, Me())]
+    return other ~= nil and other.cancel ~= nil and Compat.Now() - other.cancel > MAX_DUEL
+end
+
 -- The open public pot for these two fighters, if there is one (the newest).
 function Bets:OpenPool(a, b)
     local best
@@ -289,9 +300,9 @@ local function Changed(id)
 end
 
 -- Copper we've promised but not handed over: our bets on duels that haven't happened yet,
--- plus what we still owe from decided ones.
+-- plus what we still owe from decided ones (tournament pots included).
 function Bets:Committed()
-    local me, total = Me(), 0
+    local me, total = Me(), ns.Tournament and ns.Tournament:Committed() or 0
     for _, pool in pairs(self:All()) do
         if pool.res then
             for _, t in ipairs(Bets.Transfers(pool)) do
@@ -299,7 +310,7 @@ function Bets:Committed()
             end
         else
             local stake = Bets.MyStake(pool)
-            if stake and Bets.State(pool) == "open" then total = total + stake.amt end
+            if stake and Bets.State(pool) == "open" and not OffTheTable(pool) then total = total + stake.amt end
         end
     end
     return total
@@ -371,7 +382,8 @@ function Bets:Challenge(opponent, copper)
     local me = Me()
     if not opponent or opponent == me then return nil, "Pick someone to challenge." end
     for _, pool in pairs(self:All()) do
-        if pool.challenge == opponent and Bets.Challenger(pool) == me and Bets.State(pool) == "open" and Bets.MyStake(pool) then
+        if pool.challenge == opponent and Bets.Challenger(pool) == me and Bets.State(pool) == "open"
+            and Bets.MyStake(pool) and not OffTheTable(pool) then
             return nil, ("You've already challenged %s. Cancel that challenge first to make a new one."):format(Compat.DisplayName(opponent))
         end
     end
@@ -548,18 +560,22 @@ function Bets:RequestResolve()
     end)
 end
 
+-- Did this pool win `key` enough for High Roller?
+local function IsBigWin(pool, key)
+    local net = Bets.Payouts(pool)
+    return net ~= nil and net[key] ~= nil and ns.Badges.BY_ID.hr.check(nil, { betWon = net[key] / COPPER })
+end
+
 -- High Roller counts pools where we won 50+ gold. Counting (instead of adding one per
 -- notification) means a wiped SavedVariables can't award it twice.
 local function UpdateHighRoller()
     local e = Data:MyEntry()
     if not e then return end
-    local me, won = Me(), 0
+    local me = Me()
+    local won = Data:Forgotten(me, "hr")
     local badge = ns.Badges.BY_ID.hr
     for _, pool in pairs(Bets:All()) do
-        local net = Bets.Payouts(pool)
-        if net and net[me] and badge.check(e, { betWon = net[me] / COPPER }) then
-            won = won + 1
-        end
+        if IsBigWin(pool, me) then won = won + 1 end
     end
     if won > (e.badges.hr or 0) then
         e.badges.hr = won
@@ -576,14 +592,9 @@ local NEWS_SECONDS = 2 * 86400 -- don't replay old news (e.g. after a reinstall)
 function Bets:Notify()
     if not Data.guild then return end
     local me, now = Me(), Compat.Now()
-    local seenAll = Data.guild.betSeen
     UpdateHighRoller()
     for id, pool in pairs(self:All()) do
-        local seen = seenAll[id]
-        if not seen then
-            seen = { joined = {} }
-            seenAll[id] = seen
-        end
+        local seen = Data:Seen("betSeen", id)
         seen.joined = seen.joined or {}
         local state = Bets.State(pool)
         local fresh = now - pool.t < NEWS_SECONDS
@@ -678,10 +689,13 @@ function Bets:Prune()
     local pools, alias = self:All(), Data.guild.poolAlias
     for id, pool in pairs(pools) do
         if Bets.Forgettable(pool) then
+            for key in pairs(Data.db.myChars) do
+                if IsBigWin(pool, key) then Data:AddForgotten(key, "hr", 1) end
+            end
             pools[id] = nil
-            Data.guild.betSeen[id] = nil
         end
     end
+    Data:PruneSeen("betSeen", pools)
     for from, to in pairs(alias) do
         if not pools[to] then alias[from] = nil end
     end
@@ -746,6 +760,21 @@ local function Earlier(x, y)
     return x.side < y.side
 end
 
+-- Merges someone else's copy of a bet into ours (either order gives the same bet, or two
+-- clients would keep correcting each other). Returns true if ours changed.
+function Bets.MergeStake(mine, theirs)
+    local changed = false
+    if (theirs.t ~= mine.t or theirs.amt ~= mine.amt or theirs.side ~= mine.side) and Earlier(theirs, mine) then
+        mine.side, mine.amt, mine.t = theirs.side, theirs.amt, theirs.t
+        changed = true
+    end
+    if theirs.cancel and (not mine.cancel or theirs.cancel < mine.cancel) then
+        mine.cancel = theirs.cancel
+        changed = true
+    end
+    return changed
+end
+
 -- Folds pool `from` into pool `into` (same duel). Returns true if `into` changed.
 -- Merging in either order gives the same pool, so copies that met once stay equal.
 local function Absorb(into, from)
@@ -755,15 +784,8 @@ local function Absorb(into, from)
         if not mine then
             into.stakes[key] = { side = stake.side, amt = stake.amt, t = stake.t, cancel = stake.cancel }
             changed = true
-        else
-            if (stake.t ~= mine.t or stake.amt ~= mine.amt or stake.side ~= mine.side) and Earlier(stake, mine) then
-                mine.side, mine.amt, mine.t = stake.side, stake.amt, stake.t
-                changed = true
-            end
-            if stake.cancel and (not mine.cancel or stake.cancel < mine.cancel) then
-                mine.cancel = stake.cancel
-                changed = true
-            end
+        elseif Bets.MergeStake(mine, stake) then
+            changed = true
         end
     end
     -- Only the receiver confirms a payment, and amounts only grow, so the bigger one is newer.

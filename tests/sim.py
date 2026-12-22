@@ -1,6 +1,6 @@
 """Main test suite and the shared harness: runs the addon in Lua 5.1 with fake WoW APIs
 and simulates several guild members dueling, syncing and betting. See README.md."""
-import os, sys
+import os, re, sys
 from lupa import lua51
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -300,9 +300,9 @@ for tab in ["Ladder", "Members", "Bets", "Tournament", "Badges"]:
 
 d.run('NS.UI:ShowProfile("Anna-Spineshatter")'); d.run("ADVANCE(1)")
 text = d.eval("ALLTEXT()")
-check("Nemesis:" in text and "Favourite victim:" in text, "profile shows nemesis / victim / rival")
+check("Nemesis" in text and "Favourite victim" in text and "Biggest rival" in text, "profile shows nemesis / victim / rival")
 check("Against other members" in text, "profile shows records against other members")
-check("Your badges:" in text and "Progress: " in text, "badges tab shows your own collection with progress")
+check("Your badges:" in text and " / 50|r" in text, "badges tab shows your own collection with progress")
 check("Your betting total" in text, "bets tab shows a summary")
 check("Challenge Anna for" in text, "profile offers a challenge")
 
@@ -317,13 +317,13 @@ check("Challenge Bo for" in d.eval("ALLTEXT()"), "clicking Bo switches to Bo's p
 # Badges tab: only Dina's own badges
 d.run('NS.UI:ShowTab("Badges")'); d.run("ADVANCE(1)")
 text = d.eval("ALLTEXT()")
-check("Your badges:" in text and "earned |cffffffff4|r of 21" in text, "badges tab counts Dina's 4 badges (incl. Kingslayer)")
-check("Progress: 1 / 50 duels" in text, "locked badges show progress (Veteran 1/50)")
+check("Your badges:" in text and re.search(r"earned \|cff\w{6}4\|r of 21", text), "badges tab counts Dina's 4 badges (incl. Kingslayer)")
+check(re.search(r"\|cff\w{6}1 / 50\|r", text), "locked badges show progress (Veteran 1/50)")
 
 # Ladder rows: king has the crown
 d.run('NS.UI:ShowTab("Ladder")'); d.run("ADVANCE(1)")
 text = d.eval("ALLTEXT()")
-check("UI-Group-LeaderIcon:0|t|cff" in text and "Dina" in text, "ladder shows the crown")
+check(re.search(r"Art\\crown[^|]*\|t ?\|cff\w{6}Dina", text), "ladder shows the crown")
 
 # The Matchups and History tabs are gone
 check(d.eval("NS.UI.OpenBetPopup") is None and d.eval("DuelLadderBetPopup") is None, "no public-pot bet popup any more")

@@ -73,6 +73,7 @@ function Data:SetGuild(guildKey)
     end
     self.db.guilds[guildKey] = self.db.guilds[guildKey] or { entries = {}, pools = {}, poolAlias = {}, betSeen = {} }
     self.guild = self.db.guilds[guildKey]
+    self:RefreshRoster() -- the one we had can be from another guild
     self:TouchMyEntry()
     return true
 end
@@ -130,22 +131,78 @@ function Data:LevelOf(key)
     return r and r.level
 end
 
--- Members shown in the UI: characters with the addon who are still in the guild
--- (once we have the full roster).
+-- Still in the guild? Assumed so until we have the full roster.
+function Data:IsCurrentMember(key)
+    return not self.rosterComplete or self.roster[key] ~= nil
+end
+
+-- Members shown in the UI: characters with the addon who are still in the guild.
 function Data:Members()
     local list = {}
-    for key, e in pairs(self:Entries()) do
-        if not self.rosterComplete or self.roster[key] then
-            list[#list + 1] = key
-        end
+    for key in pairs(self:Entries()) do
+        if self:IsCurrentMember(key) then list[#list + 1] = key end
     end
     return list
+end
+
+------------------------------------------------------------------------
+-- What this character has been told, and what it won before we forgot it
+------------------------------------------------------------------------
+
+local function Copy(v)
+    if type(v) ~= "table" then return v end
+    local out = {}
+    for k, x in pairs(v) do out[k] = Copy(x) end
+    return out
+end
+
+-- What this character has been told about a bet or a tournament, so news shows once. kind is
+-- "betSeen" or "tourneySeen". Kept per character: an alt seeing a result first must not hide
+-- it from the character it's about.
+function Data:Seen(kind, id)
+    local guild, me = self.guild, Compat.PlayerKey()
+    guild.seenBy = guild.seenBy or {}
+    guild.seenBy[me] = guild.seenBy[me] or {}
+    local mine = guild.seenBy[me]
+    mine[kind] = mine[kind] or {}
+    if not mine[kind][id] then
+        -- 0.10 and older shared this between all characters: carry on from there.
+        mine[kind][id] = Copy(guild[kind] and guild[kind][id]) or {}
+    end
+    return mine[kind][id]
+end
+
+-- Drops what was seen about bets or tournaments that are gone. items = the ones we still have.
+function Data:PruneSeen(kind, items)
+    local lists = { self.guild[kind] }
+    for _, mine in pairs(self.guild.seenBy or {}) do lists[#lists + 1] = mine[kind] end
+    for _, list in pairs(lists) do
+        for id in pairs(list) do
+            if not items[id] then list[id] = nil end
+        end
+    end
+end
+
+-- Some badges are counted from the bets and tournaments we know. Those are forgotten after a
+-- while, so what they were worth is added up here first.
+function Data:AddForgotten(key, badgeId, n)
+    if n == 0 then return end
+    local guild = self.guild
+    guild.forgotten = guild.forgotten or {}
+    guild.forgotten[key] = guild.forgotten[key] or {}
+    guild.forgotten[key][badgeId] = (guild.forgotten[key][badgeId] or 0) + n
+end
+
+function Data:Forgotten(key, badgeId)
+    local all = self.guild.forgotten
+    return all and all[key] and all[key][badgeId] or 0
 end
 
 ------------------------------------------------------------------------
 -- Rating, titles and the crown
 ------------------------------------------------------------------------
 
+local RECRUIT = { 0.5, 0.5, 0.5 }
 local TITLES = {
     { min = 1800, name = "Warlord",   color = "ff8000" },
     { min = 1700, name = "Gladiator", color = "a335ee" },
@@ -155,15 +212,19 @@ local TITLES = {
     { min = -math.huge, name = "Peasant", color = "9d9d9d" },
 }
 Data.TITLES = TITLES
+for _, t in ipairs(TITLES) do
+    local r, g, b = t.color:match("(%x%x)(%x%x)(%x%x)")
+    t.rgb = { tonumber(r, 16) / 255, tonumber(g, 16) / 255, tonumber(b, 16) / 255 }
+end
 
--- Returns the title name and a colored version of it.
+-- Returns the title name, a colored version of it, and the colour as { r, g, b }.
 function Data.Title(e)
     if e.w + e.l < Data.PLACEMENT_GAMES then
-        return "Recruit", "|cff808080Recruit|r"
+        return "Recruit", "|cff808080Recruit|r", RECRUIT
     end
     for _, t in ipairs(TITLES) do
         if e.rating >= t.min then
-            return t.name, ("|cff%s%s|r"):format(t.color, t.name)
+            return t.name, ("|cff%s%s|r"):format(t.color, t.name), t.rgb
         end
     end
 end
@@ -175,11 +236,13 @@ function Data.RatingChange(rating, oppRating, won, games)
     return math.floor(k * ((won and 1 or 0) - expected) + 0.5)
 end
 
--- King of the Hill: whoever claimed the crown most recently. Beating the king takes it.
+-- King of the Hill: whoever claimed the crown most recently. Beating the king takes it. A king
+-- who left the guild loses it, or nobody could ever take it again.
 function Data:King()
     local king, since
     for key, e in pairs(self:Entries()) do
-        if e.crown > 0 and (not since or e.crown > since) then
+        if e.crown > 0 and self:IsCurrentMember(key)
+            and (not since or e.crown > since or (e.crown == since and key < king)) then
             king, since = key, e.crown
         end
     end
