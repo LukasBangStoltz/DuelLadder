@@ -49,6 +49,14 @@ before = a.stat("Anna", "w")
 a.run('FIRE("CHAT_MSG_SYSTEM", SECRET)')
 check(a.stat("Anna", "w") == before, "a secret system message is ignored")
 
+# 3b. Secret addon messages (prefix, text, channel or sender) are skipped without errors too.
+for slot, args in (("prefix", 'SECRET, "x", "GUILD", "Bo-Spineshatter"'),
+                   ("text", '"DuelLadder", SECRET, "GUILD", "Bo-Spineshatter"'),
+                   ("channel", '"DuelLadder", "Q^0.0.0", SECRET, "Bo-Spineshatter"'),
+                   ("sender", '"DuelLadder", "Q^0.0.0", "GUILD", SECRET')):
+    ok = a.eval(f'(function() return (pcall(FIRE, "CHAT_MSG_ADDON", {args})) end)()')
+    check(ok, f"a secret addon message {slot} is ignored without errors")
+
 # 4. A client without GetGuildRosterInfo doesn't break the roster.
 a.run("GetGuildRosterInfo = nil")
 roster_ok = a.eval("(function() local ok = pcall(NS.Compat.GetGuildRoster); return ok end)()")

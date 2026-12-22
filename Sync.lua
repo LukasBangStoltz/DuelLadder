@@ -269,6 +269,11 @@ local function OnChunk(sender, kind, text)
 end
 
 ns:Listen("CHAT_MSG_ADDON", function(prefix, text, channel, sender)
+    -- Clients that hide values from addons (Forever, Retail) can hand us secret ones, which
+    -- error as soon as we compare or slice them.
+    if Compat.IsSecret(prefix) or Compat.IsSecret(text) or Compat.IsSecret(channel) or Compat.IsSecret(sender) then
+        return
+    end
     if prefix ~= PREFIX or channel ~= "GUILD" or not Data.guild then return end
     sender = Compat.FullName(sender)
     if not sender or sender == Compat.PlayerKey() then return end
