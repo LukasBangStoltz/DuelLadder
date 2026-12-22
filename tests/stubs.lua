@@ -93,6 +93,8 @@ Mock.__index = function(self, k)
         CreateAnimation = function(s) local m = NewMock(); m.parent = s; return m end,
         GetParent = function(s) return s.parent end,
         GetStringWidth = function() return 50 end,
+        GetStringHeight = function() return 30 end,
+        GetFrameLevel = function() return 1 end,
         IsEnabled = function(s) return s.enabled ~= false end,
         SetEnabled = function(s, v) s.enabled = v and true or false end,
         Enable = function(s) s.enabled = true end,
@@ -100,7 +102,7 @@ Mock.__index = function(self, k)
         SetParent = function(s, p) s.parent = p end,
         IsShown = function(s) return s.shown end,
         Show = function(s) s.shown = true; if s.scripts.OnShow then s.scripts.OnShow(s) end end,
-        Hide = function(s) s.shown = false end,
+        Hide = function(s) local was = s.shown; s.shown = false; if was and s.scripts.OnHide then s.scripts.OnHide(s) end end,
         SetShown = function(s, v) if v then s:Show() else s:Hide() end end,
         SetText = function(s, t) s.text = t end,
         GetText = function(s) return s.text end,
@@ -145,13 +147,9 @@ end
 SOUNDKIT = { LEVEL_UP = 888, READY_CHECK = 8960, IG_CHARACTER_INFO_TAB = 841 }
 SOUNDS = {}
 function PlaySound(id) SOUNDS[#SOUNDS+1] = id end
-function PanelTemplates_SetNumTabs() end
-function PanelTemplates_SetTab() end
-function PanelTemplates_TabResize() end
-StaticPopupDialogs = {}
-POPUPS = {}
-function StaticPopup_Show(name, text) local d = { name = name, text = text }; POPUPS[#POPUPS+1] = d; return d end
-function ACCEPT_POPUP() local d = table.remove(POPUPS); StaticPopupDialogs[d.name].OnAccept(d, d.data) end
+function CreateFont(name) local f = CreateFrame(); _G[name] = f; return f end
+-- Clicks Yes (or Create...) in the addon's own question card.
+function ACCEPT_POPUP() local d = NS.UI.dialog; assert(d and d.shown, "no question is open"); d.yes.scripts.OnClick(d.yes) end
 MailFrame = CreateFrame(); SendMailNameEditBox = CreateFrame(); SendMailSubjectEditBox = CreateFrame(); SendMailMoney = CreateFrame()
 MAIL_COPPER = nil
 TRADE_MONEY, BOX_PROPAGATES, SET_TRADE_CALLS, ACCEPTED = 0, true, 0, 0

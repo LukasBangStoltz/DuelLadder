@@ -45,6 +45,9 @@ eventFrame:SetScript("OnEvent", function(_, event, ...) ns:Fire(event, ...) end)
 local function CheckGuild()
     local Data = ns.Data
     local key = ns.Compat.GuildKey()
+    -- In a guild but its name is missing: it's still loading (it also drops out for a moment on
+    -- loading screens). Keep what we have.
+    if not key and IsInGuild() then return end
     if key == Data.guildKey then return end
     if Data:SetGuild(key) then ns:Fire("GUILD_READY") end
     ns:Fire("DATA_CHANGED")

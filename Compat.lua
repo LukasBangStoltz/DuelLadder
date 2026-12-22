@@ -48,11 +48,28 @@ function Compat.DisplayName(key)
     return key
 end
 
-function Compat.ClassColorCode(classFile)
+-- Red, green and blue (0..1); white if we don't know the class.
+function Compat.ClassColor(classFile)
     local colors = CUSTOM_CLASS_COLORS or RAID_CLASS_COLORS
     local c = classFile and colors and colors[classFile]
-    if not c then return "|cffffffff" end
-    return ("|cff%02x%02x%02x"):format(c.r * 255, c.g * 255, c.b * 255)
+    if not c then return 1, 1, 1 end
+    return c.r, c.g, c.b
+end
+
+function Compat.ClassColorCode(classFile)
+    local r, g, b = Compat.ClassColor(classFile)
+    return ("|cff%02x%02x%02x"):format(r * 255, g * 255, b * 255)
+end
+
+-- Puts a class's icon on a texture. Returns false if the client doesn't have one.
+function Compat.SetClassIcon(texture, classFile)
+    local coords = classFile and CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[classFile]
+    if not coords then return false end
+    local l, r, t, b = unpack(coords)
+    local inset = (r - l) * 0.08 -- leave out the icon's own border
+    texture:SetTexture("Interface\\Glues\\CharacterCreate\\UI-CharacterCreate-Classes")
+    texture:SetTexCoord(l + inset, r - inset, t + inset, b - inset)
+    return true
 end
 
 function Compat.ClassName(classFile)
@@ -228,21 +245,6 @@ end
 -- UI
 ------------------------------------------------------------------------
 
-function Compat.HasTemplate(name)
-    if C_XMLUtil and C_XMLUtil.GetTemplateInfo then
-        return C_XMLUtil.GetTemplateInfo(name) ~= nil
-    end
-    return true
-end
-
--- Tab template and the spacing between tabs for that template.
-function Compat.TabTemplate()
-    if C_XMLUtil and C_XMLUtil.GetTemplateInfo and C_XMLUtil.GetTemplateInfo("PanelTabButtonTemplate") then
-        return "PanelTabButtonTemplate", 3
-    end
-    return "CharacterFrameTabButtonTemplate", -16
-end
-
 -- Pop-up menu at the cursor. items = { { text = "...", func = fn } | { text = "...", isTitle = true } }
 -- Uses the newer Menu API where it exists, otherwise UIDropDownMenu.
 local dropdown
@@ -275,7 +277,10 @@ function Compat.ContextMenu(owner, items)
 end
 
 -- PlaySound by SOUNDKIT name, with the numeric id as a fallback for clients that name it differently.
-local SOUND_IDS = { LEVEL_UP = 888, READY_CHECK = 8960, IG_CHARACTER_INFO_TAB = 841 }
+local SOUND_IDS = {
+    LEVEL_UP = 888, READY_CHECK = 8960,
+    IG_CHARACTER_INFO_TAB = 841, IG_CHARACTER_INFO_OPEN = 839, IG_CHARACTER_INFO_CLOSE = 840,
+}
 function Compat.PlaySound(name)
     local id = (SOUNDKIT and SOUNDKIT[name]) or SOUND_IDS[name]
     if id then pcall(PlaySound, id) end

@@ -1,14 +1,16 @@
 local _, ns = ...
 local Compat, Data, UI = ns.Compat, ns.Data, ns.UI
+local C, Tint = UI.C, UI.Tint
 
 -- Members tab: everyone with the addon on the left, the selected member's full profile on
 -- the right: rating, title, crown, record, nemesis, badges and their record against every
 -- other member. You can challenge them to a gold duel from here.
 
-local LIST_ROWS = 22
-local PANEL_X = 200
+local LIST_ROWS = 20
+local PANEL_X = 214
+local PANEL_W = UI.CONTENT_WIDTH - PANEL_X
 local VS_LINES = 10
-local BADGE_SIZE = 21
+local BADGE_SIZE, BADGE_STEP = 23, 26
 
 local selected
 local list
@@ -17,21 +19,6 @@ local w = {} -- widgets
 function UI:ShowProfile(key)
     selected = key
     UI:ShowTab("Members")
-end
-
-local function Line(parent, font, x, y, width)
-    local fs = parent:CreateFontString(nil, "OVERLAY", font or "GameFontHighlightSmall")
-    fs:SetPoint("TOPLEFT", x, y)
-    if width then fs:SetWidth(width) end
-    fs:SetJustifyH("LEFT")
-    fs:SetJustifyV("TOP")
-    return fs
-end
-
-local function Header(parent, text, x, y)
-    local fs = Line(parent, "GameFontNormal", x, y)
-    fs:SetText(text)
-    return fs
 end
 
 local function ChallengeClicked()
@@ -51,42 +38,41 @@ local function ChallengeClicked()
     end)
 end
 
-local function Build(content)
-    -- 172 + gap + scrollbar ends just left of the divider.
-    list = UI.CreateTable(content, { { key = "name", label = "Members with DuelLadder", width = 172 } }, LIST_ROWS, {
-        onClick = function(key) -- the list's items are the member keys themselves
-            selected = key
-            UI:RefreshNow()
-        end,
-    })
+-- The banner at the top: class icon, name, title and rating, over a smear of the class colour.
+local function BuildBanner(panel)
+    local banner = UI.Panel(panel, C.raised, 0.8, C.iron, 0.9)
+    banner:SetPoint("TOPLEFT")
+    banner:SetSize(PANEL_W, 80)
+    w.banner = banner
+    w.paint = UI.Texture(banner, "BORDER", "smear", C.white, 0.2, -1)
+    w.paint:SetPoint("TOPLEFT", 4, -6)
+    w.paint:SetPoint("BOTTOMRIGHT", -90, 6)
+    w.class = UI.Icon(banner, 58)
+    w.class:SetPoint("LEFT", 11, 0)
 
-    local divider = content:CreateTexture(nil, "ARTWORK")
-    divider:SetColorTexture(1, 1, 1, 0.12)
-    divider:SetWidth(1)
-    divider:SetPoint("TOPLEFT", PANEL_X - 10, 0)
-    divider:SetPoint("BOTTOMLEFT", PANEL_X - 10, 0)
+    w.name = UI.Text(banner, "GameFontNormalHuge", C.text)
+    w.name:SetPoint("TOPLEFT", 82, -11)
+    w.title = UI.Pill(banner, 78)
+    w.title:SetPoint("LEFT", w.name, "RIGHT", 12, -1)
+    w.sub = UI.Text(banner, "GameFontHighlightSmall", C.text)
+    w.sub:SetPoint("TOPLEFT", 82, -38)
+    w.crown = UI.Text(banner, "GameFontHighlightSmall", C.ember)
+    w.crown:SetPoint("TOPLEFT", 82, -56)
 
-    local x, width = PANEL_X, UI.CONTENT_WIDTH - PANEL_X
-    w.name = Line(content, "GameFontNormalLarge", x, 0, width)
-    w.sub = Line(content, "GameFontHighlightSmall", x, -24, width)
-    w.crown = Line(content, "GameFontNormalSmall", x, -40, width)
+    w.rating = UI.Text(banner, "GameFontNormalHuge", C.bone, "CENTER")
+    w.rating:SetPoint("TOP", banner, "TOPRIGHT", -46, -21)
+    local label = UI.Text(banner, "GameFontNormalSmall", C.muted, "CENTER")
+    label:SetPoint("TOP", w.rating, "BOTTOM", 0, -4)
+    label:SetText("Rating")
+end
 
-    Header(content, "Record", x, -62)
-    w.record = Line(content, "GameFontHighlightSmall", x, -78, 250)
-    w.record:SetSpacing(3)
-    Header(content, "Rivals", x + 270, -62)
-    w.rivals = Line(content, "GameFontHighlightSmall", x + 270, -78, width - 270)
-    w.rivals:SetSpacing(3)
-
-    Header(content, "Badges", x, -136)
+local function BuildBadges(panel)
+    UI.Heading(panel, "Badges"):SetPoint("TOPLEFT", 0, -192)
     w.badges = {}
     for i = 1, #ns.Badges.LIST do
-        local b = CreateFrame("Button", nil, content)
-        b:SetSize(BADGE_SIZE, BADGE_SIZE)
-        b:SetPoint("TOPLEFT", x + (i - 1) * (BADGE_SIZE + 4), -154)
-        b.icon = b:CreateTexture(nil, "ARTWORK")
-        b.icon:SetAllPoints()
-        b.count = b:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
+        local b = UI.Icon(panel, BADGE_SIZE, "Button")
+        b:SetPoint("TOPLEFT", (i - 1) * BADGE_STEP, -213)
+        b.count = b:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall", 2)
         b.count:SetPoint("BOTTOMRIGHT", 2, -2)
         b:SetScript("OnEnter", function(self)
             GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
@@ -98,28 +84,82 @@ local function Build(content)
         b:SetScript("OnLeave", function() GameTooltip:Hide() end)
         w.badges[i] = b
     end
-    w.noBadges = Line(content, "GameFontDisableSmall", x, -160)
+    w.noBadges = UI.Text(panel, "GameFontHighlightSmall", C.faint)
+    w.noBadges:SetPoint("TOPLEFT", 0, -218)
     w.noBadges:SetText("No badges yet.")
+end
 
-    w.vsHeader = Header(content, "Against other members", x, -192)
-    w.vs1 = Line(content, "GameFontHighlightSmall", x, -210, 255)
-    w.vs2 = Line(content, "GameFontHighlightSmall", x + 270, -210, 255)
-    w.vs1:SetSpacing(3)
-    w.vs2:SetSpacing(3)
-
-    -- Challenge bar
-    w.challenge = CreateFrame("Frame", nil, content)
-    w.challenge:SetPoint("BOTTOMLEFT", x, 2)
-    w.challenge:SetSize(width, 24)
-    w.challengeText = w.challenge:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    w.challengeText:SetPoint("LEFT", 0, 0)
-    w.money = UI.MoneyBox(w.challenge)
-    w.money:SetPoint("LEFT", w.challengeText, "RIGHT", 4, 0)
-    w.money:SetCopper(10 * 10000)
-    local button = UI.Button(w.challenge, "Challenge", 90, ChallengeClicked)
-    button:SetPoint("LEFT", w.money, "RIGHT", 6, 0)
+local function BuildChallenge(panel)
+    w.challenge = UI.Panel(panel, { 0.21, 0.06, 0.05 }, 0.85, C.iron, 0.9)
+    w.challenge:SetPoint("BOTTOMLEFT")
+    w.challenge:SetSize(PANEL_W, 36)
+    local icon = UI.Texture(w.challenge, "ARTWORK", "swords", C.bone)
+    icon:SetSize(20, 20)
+    icon:SetPoint("LEFT", 12, 0)
+    w.challengeText = UI.Text(w.challenge, "GameFontHighlight", C.text)
+    w.challengeText:SetPoint("LEFT", icon, "RIGHT", 9, 0)
+    local button = UI.Button(w.challenge, "Challenge", 110, ChallengeClicked, "blood")
+    button:SetPoint("RIGHT", -7, 0)
     UI.SetTooltip(button, "Challenge", "If they accept, they put in the same amount and the winner of your next duel "
         .. "takes it all. You can cancel until the duel starts. Find it in the Bets tab.")
+    w.money = UI.MoneyBox(w.challenge)
+    w.money:SetPoint("RIGHT", button, "LEFT", -12, 0)
+    w.money:SetCopper(10 * 10000)
+end
+
+local function Build(content)
+    list = UI.CreateTable(content, { { key = "name", label = "Members with DuelLadder", width = 184, indent = 6 } }, LIST_ROWS, {
+        onClick = function(key) -- the list's items are the member keys themselves
+            selected = key
+            UI:RefreshNow()
+        end,
+    })
+
+    w.empty = UI.Text(content, "GameFontHighlight", C.muted)
+    w.empty:SetPoint("TOPLEFT", PANEL_X, -30)
+    w.empty:SetText("Pick a member on the left.")
+
+    local panel = CreateFrame("Frame", nil, content)
+    panel:SetPoint("TOPLEFT", PANEL_X, 0)
+    panel:SetPoint("BOTTOMRIGHT")
+    w.panel = panel
+    BuildBanner(panel)
+
+    w.stats = {}
+    local gap = 6
+    local width = (PANEL_W - 4 * gap) / 5
+    for i, stat in ipairs({ "Wins - losses", "Win rate", "Streak", "Best streak", "Times fled" }) do
+        local tile = UI.StatTile(panel, width, 42, stat)
+        tile:SetPoint("TOPLEFT", (i - 1) * (width + gap), -87)
+        w.stats[i] = tile
+    end
+    w.rivals = {}
+    width = (PANEL_W - 2 * gap) / 3
+    for i, rival in ipairs({ "Nemesis", "Favourite victim", "Biggest rival" }) do
+        local tile = UI.StatTile(panel, width, 44, rival)
+        tile:SetPoint("TOPLEFT", (i - 1) * (width + gap), -135)
+        tile.value:SetFontObject("GameFontHighlightSmall")
+        tile.value:SetWidth(width - 12)
+        tile.value:SetWordWrap(false)
+        w.rivals[i] = tile
+    end
+    UI.SetTooltip(w.rivals[1], "Nemesis", "Who has beaten them the most.")
+    UI.SetTooltip(w.rivals[2], "Favourite victim", "Who they've beaten the most.")
+    UI.SetTooltip(w.rivals[3], "Biggest rival", "Who they've fought the most.")
+
+    BuildBadges(panel)
+
+    UI.Heading(panel, "Against other members"):SetPoint("TOPLEFT", 0, -245)
+    w.vs = {}
+    for i = 1, 2 do
+        local fs = UI.Text(panel, "GameFontHighlightSmall", C.text)
+        fs:SetPoint("TOPLEFT", (i - 1) * PANEL_W / 2, -266)
+        fs:SetWidth(PANEL_W / 2 - 8)
+        fs:SetJustifyV("TOP")
+        fs:SetSpacing(3)
+        w.vs[i] = fs
+    end
+    BuildChallenge(panel)
 end
 
 -- Everyone this member has a record against, members first, most duels first.
@@ -145,48 +185,43 @@ local function Opponents(key, e)
     return out
 end
 
-local function RefreshProfile()
-    local e = selected and Data:Entries()[selected]
-    for _, b in ipairs(w.badges) do b:Hide() end
-    if not e then
-        w.name:SetText("")
-        w.sub:SetText("|cff888888Pick a member on the left.|r")
-        for _, k in ipairs({ "crown", "record", "rivals", "vs1", "vs2" }) do w[k]:SetText("") end
-        w.noBadges:Hide()
-        w.challenge:Hide()
-        return
-    end
+local function RefreshBanner(e)
+    local class = { Compat.ClassColor(e.class) }
+    UI.SetColor(w.paint, class, 0.2)
+    w.class:SetShown(Compat.SetClassIcon(w.class.icon, e.class))
+    w.name:SetText(UI.Name(selected))
+    local title, _, color = Data.Title(e)
+    w.title:Set(title, color)
 
-    local _, title = Data.Title(e)
-    w.name:SetText(UI.Name(selected) .. "  " .. title)
-    local online = Data:IsOnline(selected) and (UI.ONLINE_DOT .. " Online") or (UI.OFFLINE_DOT .. " Offline")
-    w.sub:SetText(("Level %d %s  -  Rating |cffffffff%d|r  -  %s  -  DuelLadder %s"):format(
-        e.level or 0, Compat.ClassName(e.class), e.rating, online, e.ver ~= "" and e.ver or "?"))
+    local sub = { ("Level %d %s"):format(e.level or 0, Compat.ClassName(e.class)) }
+    sub[#sub + 1] = Data:IsOnline(selected) and (UI.ONLINE_DOT .. " Online") or (UI.OFFLINE_DOT .. " Offline")
+    sub[#sub + 1] = "Last duel " .. UI.Ago(e.last)
+    sub[#sub + 1] = Tint("DuelLadder " .. (e.ver ~= "" and e.ver or "?"), "muted")
+    w.sub:SetText(table.concat(sub, Tint("   |   ", "faint")))
 
     local king, since = Data:King()
-    if king == selected then
-        w.crown:SetText(("%s King of the Hill since %s, %d successful defenses"):format(UI.CROWN, UI.Ago(since), e.defenses))
-    else
-        w.crown:SetText("")
+    w.crown:SetText(king == selected and ("%s King of the Hill since %s, %d successful defense%s"):format(
+        UI.CROWN, UI.Ago(since), e.defenses, e.defenses == 1 and "" or "s") or "")
+    w.rating:SetText(e.rating)
+end
+
+local function RefreshStats(e)
+    local played = e.w + e.l > 0
+    w.stats[1]:Set(UI.Record(e.w, e.l))
+    w.stats[2]:Set(UI.PctText(e), played and (UI.WinPct(e) >= 0.5 and C.good or C.bad) or C.faint)
+    w.stats[3]:Set(UI.StreakText(e.streak))
+    w.stats[4]:Set(e.best)
+    w.stats[5]:Set(e.fled)
+
+    local hints = { "nobody has beaten them", "no wins yet", "no duels yet" }
+    local rivals = { UI.Rivals(e) }
+    for i, tile in ipairs(w.rivals) do
+        local r = rivals[i]
+        tile:Set(r and (UI.Name(r.key, true) .. "   " .. UI.Record(r.w, r.l)) or Tint(hints[i], "faint"))
     end
+end
 
-    w.record:SetText(table.concat({
-        ("Wins - losses: %s  (%s)"):format(UI.Record(e.w, e.l), UI.PctText(e)),
-        ("Streak: %s   Best streak: |cffffffff%d|r"):format(UI.StreakText(e.streak), e.best),
-        ("Times fled: |cffffffff%d|r   Last duel: |cffffffff%s|r"):format(e.fled, UI.Ago(e.last)),
-    }, "\n"))
-
-    local nemesis, victim, rival = UI.Rivals(e)
-    local function RivalLine(label, item, hint)
-        if not item then return ("%s: |cff888888%s|r"):format(label, hint) end
-        return ("%s: %s  %s"):format(label, UI.Name(item.key, true), UI.Record(item.w, item.l))
-    end
-    w.rivals:SetText(table.concat({
-        RivalLine("Nemesis", nemesis, "nobody has beaten them"),
-        RivalLine("Favourite victim", victim, "no wins yet"),
-        RivalLine("Biggest rival", rival, "no duels yet"),
-    }, "\n"))
-
+local function RefreshBadges(e)
     local shown = 0
     for _, badge in ipairs(ns.Badges.LIST) do
         local n = e.badges[badge.id]
@@ -199,32 +234,25 @@ local function RefreshProfile()
             b:Show()
         end
     end
+    for i = shown + 1, #w.badges do w.badges[i]:Hide() end
     w.noBadges:SetShown(shown == 0)
+end
 
+local function RefreshOpponents(e)
     local opponents = Opponents(selected, e)
     local cols = { {}, {} }
     for i, o in ipairs(opponents) do
         if i > VS_LINES * 2 then break end
-        local text
-        if o.w + o.l == 0 then
-            text = ("%s  |cff888888no duels|r"):format(UI.Name(o.key, true))
-        else
-            text = ("%s  %s"):format(UI.Name(o.key, true), UI.Record(o.w, o.l))
-        end
-        if not o.member then text = text .. " |cff888888(no addon)|r" end
+        local record = o.w + o.l == 0 and Tint("no duels", "faint") or UI.Record(o.w, o.l)
+        local text = UI.Name(o.key, true) .. "   " .. record
+        if not o.member then text = text .. Tint("  (no addon)", "faint") end
         table.insert(cols[i <= VS_LINES and 1 or 2], text)
     end
     if #opponents > VS_LINES * 2 then
-        cols[2][VS_LINES] = ("|cff888888...and %d more|r"):format(#opponents - VS_LINES * 2 + 1)
+        cols[2][VS_LINES] = Tint(("...and %d more"):format(#opponents - VS_LINES * 2 + 1), "muted")
     end
-    w.vs1:SetText(#cols[1] > 0 and table.concat(cols[1], "\n") or "|cff888888Nobody else has DuelLadder yet.|r")
-    w.vs2:SetText(table.concat(cols[2], "\n"))
-
-    local canChallenge = Data.guild and selected ~= Compat.PlayerKey()
-    w.challenge:SetShown(canChallenge and true or false)
-    if canChallenge then
-        w.challengeText:SetText("Challenge " .. Compat.DisplayName(selected) .. " for")
-    end
+    w.vs[1]:SetText(#cols[1] > 0 and table.concat(cols[1], "\n") or Tint("Nobody else has DuelLadder yet.", "faint"))
+    w.vs[2]:SetText(table.concat(cols[2], "\n"))
 end
 
 local function Refresh()
@@ -238,10 +266,24 @@ local function Refresh()
 
     list:Fill(members, function(row, key)
         local dot = Data:IsOnline(key) and UI.ONLINE_DOT or UI.OFFLINE_DOT
-        row.cells.name:SetText(dot .. " " .. UI.Name(key))
+        row.cells.name:SetText(dot .. "  " .. UI.Name(key))
         row.selectedTex:SetShown(key == selected)
     end)
-    RefreshProfile()
+
+    local e = Data:Entries()[selected]
+    w.panel:SetShown(e ~= nil)
+    w.empty:SetShown(e == nil)
+    if not e then return end
+    RefreshBanner(e)
+    RefreshStats(e)
+    RefreshBadges(e)
+    RefreshOpponents(e)
+
+    local canChallenge = Data.guild ~= nil and selected ~= Compat.PlayerKey()
+    w.challenge:SetShown(canChallenge)
+    if canChallenge then
+        w.challengeText:SetText("Challenge " .. Compat.DisplayName(selected) .. " for")
+    end
 end
 
-UI:AddTab("Members", Build, Refresh)
+UI:AddTab("Members", "helm", Build, Refresh)

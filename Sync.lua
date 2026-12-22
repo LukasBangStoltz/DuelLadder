@@ -22,7 +22,10 @@ ns.PREFIX = PREFIX
 local CHUNK_SIZE = 170      -- payload bytes per message (the limit is 255 including the header)
 local BURST, REGEN = 8, 1   -- our own throttle: messages in a burst, messages regained per second
 local HEARD_WINDOW = 600    -- seconds something someone else sent counts as "already sent" (a request resets it)
-local BUFFER_TTL = 60       -- seconds to keep half-received items
+local BUFFER_TTL = 60       -- seconds to wait for the next chunk of a half-received item
+local MAX_PARTS = 200       -- chunks in one item; more than that isn't ours
+local MAX_MESSAGE = 255     -- bytes, header included; the client refuses longer ones
+local OFFER_DELAY = 20      -- seconds after our own request before we offer what we know
 
 -- What we can send. version(item) is a rev for stats and a checksum for pools and tournaments.
 local KINDS = {
@@ -82,9 +85,12 @@ local function Pack(kind, id)
     local k = KINDS[kind]
     local item = k.get(id)
     if not item then return end
-    local parts = Chunks(k.serialize(item), CHUNK_SIZE)
+    local ver = k.version(item)
+    -- Names take two bytes a letter in some languages, so a long one leaves less room.
+    local header = #("%s^%s^%d^%d^%d^"):format(kind, id, ver, MAX_PARTS, MAX_PARTS)
+    local parts = Chunks(k.serialize(item), math.min(CHUNK_SIZE, MAX_MESSAGE - header))
     for i, chunk in ipairs(parts) do
-        outbox[#outbox + 1] = ("%s^%s^%d^%d^%d^%s"):format(kind, id, k.version(item), i, #parts, chunk)
+        outbox[#outbox + 1] = ("%s^%s^%d^%d^%d^%s"):format(kind, id, ver, i, #parts, chunk)
     end
 end
 
@@ -179,12 +185,29 @@ function Sync:SendTourney(id, force)
     end)
 end
 
--- Asks the guild for everything they know.
+-- Queues everything we know. Whatever someone else just sent is skipped when its turn comes.
+local function Offer()
+    if not Data.guild then return end
+    for key in pairs(Data:Entries()) do Queue("E", key, false) end
+    for id in pairs(ns.Bets:All()) do Queue("P", id, false) end
+    for id in pairs(ns.Tournament:All()) do Queue("T", id, false) end
+end
+
+-- Asks the guild for everything they know, and offers what we know once they've had a chance to
+-- answer. Without that, a bet made while nobody else was online would stay with us until
+-- someone happens to ask.
+local offerScheduled = false
 function Sync:Request()
     if not Data.guild or not IsInGuild() then return end
     table.insert(outbox, 1, "Q^" .. ns.VERSION)
     self:SendOwn()
     self:Kick()
+    if offerScheduled then return end
+    offerScheduled = true
+    C_Timer.After(OFFER_DELAY + math.random() * 10, function()
+        offerScheduled = false
+        Offer()
+    end)
 end
 
 local function OnRequest()
@@ -196,9 +219,7 @@ local function OnRequest()
         gossipScheduled = false
         if not Data.guild then return end
         Queue("E", Compat.PlayerKey(), true)
-        for key in pairs(Data:Entries()) do Queue("E", key, false) end
-        for id in pairs(ns.Bets:All()) do Queue("P", id, false) end
-        for id in pairs(ns.Tournament:All()) do Queue("T", id, false) end
+        Offer()
     end)
 end
 
@@ -236,7 +257,7 @@ local function OnChunk(sender, kind, text)
     local id, ver, part, parts, chunk = text:match("^%a%^([^%^]+)%^(%d+)%^(%d+)%^(%d+)%^(.*)$")
     if not id then return end
     ver, part, parts = tonumber(ver), tonumber(part), tonumber(parts)
-    if parts < 1 or parts > 50 or part < 1 or part > parts then return end
+    if parts < 1 or parts > MAX_PARTS or part < 1 or part > parts then return end
 
     -- Someone is sending this, so we don't need to repeat it.
     local slot = kind .. ":" .. id
@@ -259,6 +280,7 @@ local function OnChunk(sender, kind, text)
         buffers[bufId] = buf
     end
     if buf.parts ~= parts then return end
+    buf.t = now
     if not buf.chunks[part] then
         buf.chunks[part] = chunk
         buf.got = buf.got + 1

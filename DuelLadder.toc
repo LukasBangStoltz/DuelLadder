@@ -21,6 +21,7 @@ Tournament.lua
 Sync.lua
 Duel.lua
 
+UI\Theme.lua
 UI\Frame.lua
 UI\Ladder.lua
 UI\Members.lua

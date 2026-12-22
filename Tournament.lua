@@ -30,6 +30,7 @@ T.MAX_PLAYERS = 16
 T.MIN_PLAYERS = 3
 T.CHAMPION = "W"            -- id of the champion pot; match ids are "round.slot", e.g. "2.1"
 T.KEEP_DAYS = 30            -- finished tournaments are forgotten after this
+T.STALE_DAYS = 14           -- a tournament where nothing happens for this long is over
 local MAX_GAMES = 8         -- games kept per match (a best of three needs at most three)
 local NAME_MAX = 32
 local NEWS_SECONDS = 2 * 86400
@@ -49,12 +50,30 @@ function T.Started(t)
     return t.start > 0
 end
 
--- "signup", "running", "finished" or "cancelled".
+-- When something last happened in it: a join, a duel, a walkover, the start or the cancel.
+local function LastActivity(t)
+    local last = math.max(t.t, t.start, t.cancel or 0)
+    for _, j in pairs(t.joins) do last = math.max(last, j.t) end
+    for _, x in pairs(t.wo) do last = math.max(last, x.t) end
+    for _, list in pairs(t.games) do
+        for _, g in ipairs(list) do last = math.max(last, g.t) end
+    end
+    return last
+end
+
+-- Cancelled, or abandoned: only the host can cancel, so without this a host who stops playing
+-- would block new tournaments, and everyone's champion bets, for good. Undecided bets are void.
+local function IsOff(t)
+    return t.cancel ~= nil or Compat.Now() - LastActivity(t) > T.STALE_DAYS * 86400
+end
+
+-- "signup", "running", "finished", "cancelled" or "expired" (abandoned).
 function T.Status(t, b)
     if t.cancel then return "cancelled" end
-    if not T.Started(t) then return "signup" end
+    if not T.Started(t) then return IsOff(t) and "expired" or "signup" end
     b = b or T.Bracket(t)
-    return b.champion and "finished" or "running"
+    if b.champion then return "finished" end
+    return IsOff(t) and "expired" or "running"
 end
 
 -- The tournament to show: the newest one that isn't over, otherwise the newest.
@@ -157,6 +176,7 @@ function T.Bracket(t)
     while size < #seeds do size, rounds = size * 2, rounds + 1 end
     local order = SeedOrder(size)
     local b = { size = size, rounds = rounds, rows = {}, byId = {}, seedOf = {} }
+    local off = IsOff(t)
     for i, key in ipairs(seeds) do b.seedOf[key] = i end
 
     for r = 1, rounds do
@@ -179,7 +199,7 @@ function T.Bracket(t)
             m.seedA, m.seedB = b.seedOf[m.a], b.seedOf[m.b]
             if m.open then
                 Decide(t, m)
-                m.live = not m.winner and not t.cancel
+                m.live = not m.winner and not off
             end
             if m.winner and not m.bye then m.loser = m.winner == m.a and m.b or m.a end
             row[i] = m
@@ -222,7 +242,7 @@ end
 -- Copies the duels that decide live matches into the tournament. Deciding a match opens the
 -- next one, so keep going until nothing new turns up. Returns true if anything was added.
 local function Collect(t)
-    if not T.Started(t) or t.cancel then return false end
+    if not T.Started(t) or IsOff(t) then return false end
     local entries = Data:Entries()
     local added = false
     for _ = 1, 8 do
@@ -270,10 +290,11 @@ function T.Pot(t, mid, b)
     if T.Started(t) then b = b or T.Bracket(t) end
     local pot = t.pots[mid] or EMPTY_POT
     local view = { stakes = pot.stakes, paid = pot.paid, mid = mid }
+    local off = IsOff(t)
     local state
     if mid == T.CHAMPION then
         if not T.Started(t) then
-            state = t.cancel and "void" or "open"
+            state = off and "void" or "open"
         else
             -- Bets on people who didn't make the bracket don't count.
             local stakes = {}
@@ -281,18 +302,18 @@ function T.Pot(t, mid, b)
                 if b.seedOf[s.side] then stakes[key] = s end
             end
             view.stakes, view.rs, view.res = stakes, t.start, b.champion
-            if not b.champion then state = t.cancel and "void" or "locked" end
+            if not b.champion then state = off and "void" or "locked" end
         end
     else
         local m = b and b.byId[mid]
         view.match = m
         if not m or not m.open then
-            state = t.cancel and "void" or "waiting"
+            state = off and "void" or "waiting"
         elseif m.walkover then
             state = "void"
         elseif m.winner then
             view.res, view.rs = m.winner, m.lock
-        elseif t.cancel then
+        elseif off then
             state = "void"
         else
             state = m.lock and "locked" or "open"
@@ -588,13 +609,6 @@ end
 -- News, badges and keeping up to date
 ------------------------------------------------------------------------
 
-local function Seen(id)
-    local guild = Data.guild
-    guild.tourneySeen = guild.tourneySeen or {}
-    guild.tourneySeen[id] = guild.tourneySeen[id] or {}
-    return guild.tourneySeen[id]
-end
-
 local function Fresh(time)
     return time ~= nil and Compat.Now() - time < NEWS_SECONDS
 end
@@ -603,7 +617,7 @@ local function Short(key) return Compat.DisplayName(key) end
 
 -- Tells us what happened, once each. What we've been told is kept per character, not synced.
 local function Notify(t)
-    local seen, me = Seen(t.id), Me()
+    local seen, me = Data:Seen("tourneySeen", t.id), Me()
     local name = "|cffffd100" .. t.name .. "|r"
     if not seen.created then
         seen.created = true
@@ -690,23 +704,25 @@ local function Notify(t)
     end
 end
 
+-- What `key` earned in this tournament: championships, finals and top seeds knocked out.
+local function CountBadges(t, key, counts)
+    if not T.Started(t) or t.cancel then return end
+    local b = T.Bracket(t)
+    if b.champion == key then counts.tc = counts.tc + 1 end
+    if b.final.a == key or b.final.b == key then counts.tf = counts.tf + 1 end
+    for _, m in pairs(b.byId) do
+        if m.winner == key and m.loser == t.seeds[1] and not m.walkover then counts.ts = counts.ts + 1 end
+    end
+end
+
 -- Tournament badges are counted from the tournaments we know (like High Roller), so a wiped
 -- SavedVariables can't award them twice.
 local function UpdateBadges()
     local e = Data:MyEntry()
     if not e then return end
-    local me = Me()
-    local counts = { tc = 0, tf = 0, ts = 0 }
-    for _, t in pairs(T:All()) do
-        if T.Started(t) and not t.cancel then
-            local b = T.Bracket(t)
-            if b.champion == me then counts.tc = counts.tc + 1 end
-            if b.final.a == me or b.final.b == me then counts.tf = counts.tf + 1 end
-            for _, m in pairs(b.byId) do
-                if m.winner == me and m.loser == t.seeds[1] and not m.walkover then counts.ts = counts.ts + 1 end
-            end
-        end
-    end
+    local me, counts = Me(), {}
+    for _, id in ipairs({ "tc", "tf", "ts" }) do counts[id] = Data:Forgotten(me, id) end
+    for _, t in pairs(T:All()) do CountBadges(t, me, counts) end
     local earned = {}
     for id, n in pairs(counts) do
         if n > (e.badges[id] or 0) then
@@ -733,23 +749,30 @@ function T:Update()
     ns:Fire("TOURNEY_CHANGED")
 end
 
--- Forgets old tournaments once everything in them is paid.
+-- Old tournaments that are over, with everything in them paid.
+function T.Forgettable(t)
+    if LastActivity(t) >= Compat.Now() - T.KEEP_DAYS * 86400 then return false end
+    local status = T.Status(t)
+    if status == "signup" or status == "running" then return false end
+    for _, view in ipairs(T.Pots(t)) do
+        if view.state == "settled" then return false end
+    end
+    return true
+end
+
 function T:Prune()
-    local cutoff = Compat.Now() - T.KEEP_DAYS * 86400
     local all = self:All()
     for id, t in pairs(all) do
-        local status = T.Status(t)
-        if (status == "finished" or status == "cancelled") and (t.cancel or t.start) < cutoff then
-            local unpaid = false
-            for _, view in ipairs(T.Pots(t)) do
-                if view.state == "settled" then unpaid = true end
+        if T.Forgettable(t) then
+            for key in pairs(Data.db.myChars) do
+                local counts = { tc = 0, tf = 0, ts = 0 }
+                CountBadges(t, key, counts)
+                for badgeId, n in pairs(counts) do Data:AddForgotten(key, badgeId, n) end
             end
-            if not unpaid then
-                all[id] = nil
-                if Data.guild.tourneySeen then Data.guild.tourneySeen[id] = nil end
-            end
+            all[id] = nil
         end
     end
+    Data:PruneSeen("tourneySeen", all)
 end
 
 ------------------------------------------------------------------------
@@ -761,6 +784,7 @@ function T:Merge(r)
     local all = self:All()
     local t = all[r.id]
     if not t then
+        if T.Forgettable(r) then return false end -- we pruned it (or would have)
         all[r.id] = r
         return true
     end
@@ -788,8 +812,7 @@ function T:Merge(r)
             if not mine then
                 pot.stakes[key] = stake
                 changed = true
-            elseif stake.cancel and (not mine.cancel or stake.cancel < mine.cancel) then
-                mine.cancel = stake.cancel
+            elseif ns.Bets.MergeStake(mine, stake) then
                 changed = true
             end
         end

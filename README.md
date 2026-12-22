@@ -32,13 +32,14 @@ for members who are offline.
     Duels from before that never count. The final is best of three. Tournament duels count
     for the ladder too.
   - The host can give a walkover (right-click the match) when someone doesn't show up.
+  - A tournament nobody has played in for 14 days expires, and its undecided bets are void.
   - Every match has its own pot (open until its first duel starts; a walkover voids it),
     and there's a champion pot that closes when the host presses Start. Players can only bet
     on themselves.
 - **Badges** - 21 badges like Flawless, Clutch, Giant Slayer, Kingslayer, Chicken and Champion.
 - **Minimap button** with your record, the king, the top 3 and anything waiting on you.
-- **Counts on the tabs**: "Bets (2)" when challenges or payments need you, and the same on
-  the Tournament tab for tournament payments.
+- **Counts on the tabs**: a splash of blood with a number on Bets when challenges or payments
+  need you, and the same on the Tournament tab for tournament payments.
 
 ## Install
 
@@ -91,11 +92,13 @@ Everyone in the guild should run the same version: sync formats change between v
 | `Tournament.lua` | Tournaments: sign-ups, bracket, results, tournament pots |
 | `Sync.lua` | Guild sync over addon messages |
 | `Duel.lua` | Detecting duel results |
-| `UI/` | The window and one file per tab |
+| `UI/Theme.lua` | The look: colours, textures, buttons, tables, cards |
+| `UI/` | The window (`Frame.lua`) and one file per tab |
+| `Art/` | The window's textures, drawn by `media/make_art.py` |
 | `Commands.lua`, `Minimap.lua` | Slash commands and the minimap button |
 | `Libs/` | LibStub, CallbackHandler, LibDataBroker, LibDBIcon |
 | `tests/` | Out-of-game test harness (not loaded by WoW) |
-| `media/` | Project logo (not part of the addon) |
+| `media/` | Project logo and the script that draws `Art/` (not part of the addon) |
 
 ## Tests
 
@@ -110,6 +113,8 @@ pip install lupa
 ```bash
 python tests/run_all.py
 ```
+
+To change a texture, edit `media/make_art.py` and run it (needs `pip install pillow numpy`).
 
 The tests can't show what the window looks like in the game, so changes to the UI still
 need a look in-game. GitHub runs them on every push (`.github/workflows/tests.yml`).
