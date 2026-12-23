@@ -21,19 +21,53 @@ end
 -- Names
 ------------------------------------------------------------------------
 
+-- WoW Forever gives characters a surname instead of a realm: UnitName returns first name and
+-- surname, while the guild roster and addon messages say "First Surname". Names are unique in
+-- the whole region, so keys there are "First Surname-", with nothing for the realm.
+local function HasSurnames()
+    if not RegionalUniqueNamesEnabled then return false end
+    local ok, on = pcall(RegionalUniqueNamesEnabled)
+    return ok and on == true
+end
+
+local function SurnameSeparator()
+    local c = Constants and Constants.CharacterNameSeparatorConsts
+    return c and c.CHARACTERNAME_SURNAME_SEPARATOR or " "
+end
+
+-- Saved by 0.10.1 or older on Forever, which left out the surname?
+function Compat.LacksSurname(key)
+    return HasSurnames() and not Compat.ShortName(key):find(SurnameSeparator(), 1, true)
+end
+
 function Compat.RealmName()
+    if HasSurnames() then return "" end
     return (GetNormalizedRealmName and GetNormalizedRealmName())
         or (GetRealmName():gsub("[%s%-]", ""))
 end
 
+-- The two values UnitName returns as a key. second is a realm, or a surname on Forever.
+local function UnitNameKey(name, second)
+    if not second or second == "" then return name .. "-" .. Compat.RealmName() end
+    if HasSurnames() then return name .. SurnameSeparator() .. second .. "-" end
+    return name .. "-" .. second:gsub("[%s%-]", "")
+end
+
 function Compat.PlayerKey()
-    return UnitName("player") .. "-" .. Compat.RealmName()
+    local name, surname = UnitName("player")
+    return UnitNameKey(name, HasSurnames() and surname or nil)
 end
 
 -- Names from chat, the roster and addon messages may lack a realm. Turn them into "Name-Realm".
 function Compat.FullName(name)
     if not name or name == "" then return nil end
-    if name:find("-", 1, true) then return name end
+    local first, rest = name:match("^(.-)%-(.*)$")
+    if first then
+        if rest == "" or not HasSurnames() then return name end
+        -- "First-Surname", or "First Surname-Realm"
+        if Compat.LacksSurname(first) then first = first .. SurnameSeparator() .. rest end
+        return first .. "-"
+    end
     return name .. "-" .. Compat.RealmName()
 end
 
@@ -164,9 +198,8 @@ end
 function Compat.UnitKey(unit)
     if not UnitExists(unit) or not UnitIsPlayer(unit) then return nil end
     local name, realm = UnitName(unit)
-    if not name or Compat.IsSecret(name) then return nil end
-    if realm and realm ~= "" then return name .. "-" .. realm:gsub("[%s%-]", "") end
-    return name .. "-" .. Compat.RealmName()
+    if not name or Compat.IsSecret(name) or Compat.IsSecret(realm) then return nil end
+    return UnitNameKey(name, realm)
 end
 
 -- Addons can't target a player by name, so look for them among the units we can see:
