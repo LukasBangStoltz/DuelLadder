@@ -55,10 +55,17 @@ function Data:Init()
         guild.pools = guild.pools or {}
         guild.poolAlias = guild.poolAlias or {}
         guild.betSeen = guild.betSeen or {}
-        for _, e in pairs(guild.entries) do Upgrade(e) end
+        for key, e in pairs(guild.entries) do
+            Upgrade(e)
+            -- Filed under a first name only, so it matches nobody. Its owner sends a new one.
+            if Compat.LacksSurname(key) and e.w + e.l == 0 then guild.entries[key] = nil end
+        end
     end
     -- Characters on this account, so the UI can mark them.
     db.myChars = db.myChars or {}
+    for key in pairs(db.myChars) do
+        if Compat.LacksSurname(key) then db.myChars[key] = nil end
+    end
     db.myChars[Compat.PlayerKey()] = true
 
     self.db = db
